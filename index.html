@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RideLog – Motorcycle Journey Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1116">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0e1116;--panel:rgba(22,26,34,.88);--tx:#f2f5f9;--mu:#8b95a5;--ac:#ff6a1a;--ok:#2ecc71;--wn:#f5b301;--er:#ff4d4f;--bd:rgba(255,255,255,.08);--tile:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.6)}
+[data-theme=light]{--bg:#f3f5f8;--panel:rgba(255,255,255,.92);--tx:#161a22;--mu:#667085;--bd:rgba(0,0,0,.08);--tile:none}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#map,#smap{position:absolute;inset:0;background:var(--bg)}
+.leaflet-tile-pane{filter:var(--tile)}
+.leaflet-control-zoom{display:none}
+.panel{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:22px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+#top{position:absolute;z-index:500;top:calc(env(safe-area-inset-top,0px) + 10px);left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;padding:8px 12px}
+.logo{font-weight:800;font-size:18px;letter-spacing:.5px}.logo b{color:var(--ac)}
+.row{display:flex;align-items:center;gap:8px}
+.chip{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 10px;border-radius:99px;background:var(--bd)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mu)}
+.dot.good{background:var(--ok)}.dot.fair{background:var(--wn)}.dot.poor,.dot.none{background:var(--er)}
+.ib{width:38px;height:38px;border-radius:50%;border:0;background:var(--bd);color:var(--tx);font-size:18px;cursor:pointer}
+#warn{position:absolute;z-index:500;top:calc(env(safe-area-inset-top,0px) + 66px);left:14px;right:14px;padding:10px 14px;font-size:13px;font-weight:600;border-radius:14px;background:var(--er);color:#fff;display:none;text-align:center}
+#warn.show{display:block}
+#bottom{position:absolute;z-index:500;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);padding:14px;max-width:560px;margin:0 auto}
+#timer{text-align:center;font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:1px;line-height:1}
+.lbl{font-size:10px;letter-spacing:1.2px;color:var(--mu);font-weight:700;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.st{background:var(--bd);border-radius:14px;padding:9px 6px;text-align:center}
+.st .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}.st .u{font-size:10px;color:var(--mu)}
+.btns{display:flex;gap:8px}
+.btn{flex:1;border:0;border-radius:16px;padding:16px;font-size:16px;font-weight:800;letter-spacing:.8px;cursor:pointer;color:#fff;background:var(--ac)}
+.btn.sec{background:var(--bd);color:var(--tx)}.btn.red{background:var(--er)}.btn.grn{background:var(--ok)}
+.btn:active{transform:scale(.97)}
+.hide{display:none!important}
+#mBtn{position:absolute;z-index:500;right:14px;top:calc(env(safe-area-inset-top,0px) + 76px);width:46px;height:46px;padding:0;border-radius:50%;font-size:20px;color:var(--tx);cursor:pointer}
+.tr{padding:10px 12px;border-radius:12px;font-size:14px;cursor:pointer;margin-bottom:4px;background:var(--bd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tr.on{color:var(--ac);font-weight:700}
+.overlay{position:absolute;inset:0;z-index:900;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{width:100%;max-width:420px;padding:20px;max-height:90%;overflow:auto}
+.modal h3{margin:0 0 8px}.modal p{color:var(--mu);margin:0 0 16px;font-size:14px}
+label{display:block;font-size:12px;color:var(--mu);font-weight:700;margin:12px 0 4px}
+input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);background:var(--bd);color:var(--tx);font-size:16px}
+#sum,#hist{position:absolute;inset:0;z-index:800;background:var(--bg);display:flex;flex-direction:column}
+#smap{position:relative;flex:0 0 38%}
+.sbody{flex:1;overflow:auto;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px)}
+.loc{font-size:13px;margin:4px 0}.loc b{color:var(--ac)}
+.hi{padding:14px;margin-bottom:10px;cursor:pointer}.hi small{color:var(--mu)}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 8px}
+.moto{transition:transform .4s linear}
+.pulse{animation:p 1.8s infinite}@keyframes p{0%{opacity:.5;r:10}100%{opacity:0;r:24}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top" class="panel">
+  <div class="logo">Ride<b>Log</b></div>
+  <div class="row">
+    <div class="chip"><span id="gdot" class="dot none"></span><span id="gtxt">GPS off</span></div>
+    <button class="ib" id="bImp" title="Import GPX">📥</button>
+    <button class="ib" id="bHist" title="History">🕘</button>
+    <button class="ib" id="bSet" title="Settings">⚙</button>
+  </div>
+</div>
+<div id="warn" class="panel"></div>
+<button id="mBtn" class="panel" title="Music">🎵</button>
+<input type="file" id="mIn" class="hide" multiple accept="audio/*">
+
+<div id="bottom" class="panel">
+  <div class="lbl" id="tl" style="text-align:center">Elapsed time</div>
+  <div id="timer">00:00:00</div>
+  <div class="grid">
+    <div class="st"><div class="lbl">Distance</div><div class="v" id="vDist">0.00</div><div class="u">km</div></div>
+    <div class="st"><div class="lbl">Speed</div><div class="v" id="vSpd">0</div><div class="u">km/h</div></div>
+    <div class="st"><div class="lbl">Fuel</div><div class="v" id="vFuel">0.00</div><div class="u">litres</div></div>
+    <div class="st"><div class="lbl">Avg speed</div><div class="v" id="vAvg">0.0</div><div class="u">km/h</div></div>
+    <div class="st" style="grid-column:span 2"><div class="lbl">Fuel cost</div><div class="v" id="vCost">0.00</div><div class="u" id="vCur"></div></div>
+  </div>
+  <div class="btns" id="ctl"></div>
+</div>
+
+<input type="file" id="gpxIn" class="hide">
+<div id="sum" class="hide"></div>
+<div id="hist" class="hide"></div>
+<div id="modal" class="overlay hide"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+const rcode=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return[...a].map(x=>(x%36).toString(36)).join('')};
+let cfg=Object.assign({kpl:30,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},LS.get('rl_cfg',{}));LS.set('rl_cfg',cfg);
+const S={status:'idle',route:[],dist:0,max:0,startedAt:0,pausedMs:0,pauseAt:0,last:null,lastFix:0,lastMove:0,speed:0,heading:0,watch:null,startLL:null};
+let wake=null,follow=true,maps={};
+
+/* ---------- theme / helpers ---------- */
+function applyTheme(){document.documentElement.dataset.theme=cfg.theme;document.querySelector('meta[name=theme-color]').content=cfg.theme==='dark'?'#0e1116':'#f3f5f8'}
+applyTheme();
+const pad=n=>String(n).padStart(2,'0');
+const fmtT=ms=>{const s=Math.floor(ms/1000);return pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60)};
+const fmtD=t=>new Date(t).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+const rad=x=>x*Math.PI/180;
+function hav(a,b){const R=6371000,dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function bearing(a,b){const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0])),x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1]));return(Math.atan2(y,x)*180/Math.PI+360)%360}
+const elapsed=()=>S.status==='idle'?0:(S.status==='paused'?S.pauseAt:Date.now())-S.startedAt-S.pausedMs;
+const fuelOf=(d,k)=>d/1000/(k||30);
+
+/* ---------- map ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView([23.78,90.4],13);
+const tiles=()=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+tiles().addTo(map);
+const trail=L.polyline([],{color:'#ff6a1a',weight:6,opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(map);
+const bike=L.marker([0,0],{icon:L.divIcon({className:'',iconSize:[48,48],iconAnchor:[24,24],html:`<div id="moto" class="moto" style="width:48px;height:48px"><svg viewBox="0 0 48 48" width="48" height="48"><circle class="pulse" cx="24" cy="24" r="10" fill="#ff6a1a"/><circle cx="24" cy="24" r="17" fill="#0e1116" stroke="#ff6a1a" stroke-width="2.5"/><rect x="21" y="12" width="6" height="24" rx="3" fill="#ff6a1a"/><rect x="14" y="17" width="20" height="3" rx="1.5" fill="#fff"/><path d="M24 5l6 8H18z" fill="#fff"/></svg></div>`}),zIndexOffset:1000});
+let bikeOn=false;
+map.on('dragstart',()=>{follow=false;$('ctl').dataset.f=0});
+function setBike(ll,h){if(!bikeOn){bike.addTo(map);bikeOn=true}bike.setLatLng(ll);const m=$('moto');if(m)m.style.transform=`rotate(${h||0}deg)`;if(follow)map.setView(ll,Math.max(map.getZoom(),16),{animate:true})}
+
+/* ---------- GPS ---------- */
+function setGps(acc,state){
+  const d=$('gdot'),t=$('gtxt');
+  let c='none',x='No GPS';
+  if(state==='off'){x='GPS off'}
+  else if(state==='denied'){x='Denied'}
+  else if(acc!=null){if(acc<=15){c='good';x='Strong'}else if(acc<=30){c='fair';x='Fair'}else{c='poor';x='Weak'}}
+  d.className='dot '+c;t.textContent=x;
+}
+function warn(msg){const w=$('warn');if(msg){w.textContent=msg;w.classList.add('show')}else w.classList.remove('show')}
+function startWatch(){
+  if(!('geolocation' in navigator)){warn('Geolocation is not supported by this browser.');return false}
+  if(S.watch!=null)return true;
+  S.watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  return true;
+}
+function stopWatch(){if(S.watch!=null){navigator.geolocation.clearWatch(S.watch);S.watch=null}setGps(null,'off')}
+function onErr(e){
+  if(e.code===1){setGps(null,'denied');warn('Location permission denied. Allow location for this site in your browser settings, then press START again.');stopWatch();if(S.status!=='idle')pause(true)}
+  else if(e.code===2){setGps(null);warn('GPS signal unavailable. Tracking will resume when the signal returns.')}
+  else{setGps(null);warn('GPS is taking too long. Move to open sky.')}
+}
+function onPos(p){
+  const c=p.coords,acc=c.accuracy,ll=[c.latitude,c.longitude];
+  S.lastFix=Date.now();setGps(acc);warn(null);lastLL=ll;pushLive();
+  if(S.status!=='active'){setBike(ll,S.heading);return}
+  if(acc>30)return;                                  // reject inaccurate fixes
+  if(!S.last){S.last={ll,ts:p.timestamp};addPt(ll);setBike(ll,S.heading);return}
+  const d=hav(S.last.ll,ll),dt=(p.timestamp-S.last.ts)/1000;
+  if(dt<=0)return;
+  const v=d/dt;
+  if(v>70){return}                                   // >252 km/h jump = GPS error
+  if(d<Math.max(4,acc*.5)){if(c.speed!=null&&c.speed<1)S.speed=0;return} // jitter
+  S.dist+=d;
+  let kmh=(c.speed!=null&&c.speed>=0)?c.speed*3.6:v*3.6;
+  S.speed=kmh;S.lastMove=Date.now();if(kmh<200)S.max=Math.max(S.max,kmh);
+  S.heading=(c.heading!=null&&!isNaN(c.heading)&&kmh>3)?c.heading:bearing(S.last.ll,ll);
+  S.last={ll,ts:p.timestamp};addPt(ll);setBike(ll,S.heading);saveActive();render();
+}
+function addPt(ll){S.route.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);trail.addLatLng(ll)}
+
+/* ---------- background keep-alive (silent audio) ---------- */
+let keep=null;
+function keepAlive(on){
+  try{
+    if(on){
+      if(typeof M!=='undefined'&&!M.a.paused)return;
+      if(!keep){
+        const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+        w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+        v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+        keep=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));keep.loop=true;keep.setAttribute('playsinline','');
+      }
+      keep.play().catch(()=>{});
+      if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:'RideLog tracking',artist:'Journey in progress'});
+    }else if(keep)keep.pause();
+  }catch{}
+}
+
+/* ---------- wake lock ---------- */
+async function lockScreen(){try{if('wakeLock' in navigator&&S.status==='active'){wake=await navigator.wakeLock.request('screen')}}catch{}}
+function unlockScreen(){try{wake&&wake.release()}catch{}wake=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.status==='active')lockScreen()});
+
+/* ---------- journey control ---------- */
+function start(){
+  keepAlive(true);
+  if(!startWatch())return;
+  Object.assign(S,{status:'active',route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
+  trail.setLatLngs([]);liveReset();follow=true;lockScreen();saveActive();ctl();render();
+}
+function pause(auto){keepAlive(false);if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;pushLive(true);unlockScreen();saveActive();ctl();render()}
+function resume(){if(S.status!=='paused')return;keepAlive(true);if(S.watch==null&&!startWatch())return;S.pausedMs+=Date.now()-S.pauseAt;S.status='active';S.last=null;S.lastMove=Date.now();pushLive(true);lockScreen();saveActive();ctl();render()}
+async function end(){
+  if(!await confirmBox('End journey?','Your journey will be saved and a summary will be shown.','END JOURNEY'))return;
+  const dur=elapsed();pushLive(true,{st:'ended',el:dur,spd:0});
+  const r=S.route.slice();
+  const j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
+  S.status='idle';keepAlive(false);stopWatch();unlockScreen();localStorage.removeItem('rl_active');
+  const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h)){h.pop();h.shift();alert('Storage is full. Clear old journeys.')}
+  ctl();render();showSummary(j);
+  geoName(r[0]).then(n=>{if(n){j.startName=n;upd(j)}});
+  geoName(r[r.length-1]).then(n=>{if(n){j.endName=n;upd(j)}});
+}
+function upd(j){const h=LS.get('rl_hist',[]);const i=h.findIndex(x=>x.id===j.id);if(i>-1){h[i]=j;LS.set('rl_hist',h)}const e=$('sLoc');if(e&&e.dataset.id==j.id)e.innerHTML=locHtml(j)}
+async function geoName(ll){
+  if(!ll)return null;
+  try{const c=new AbortController();setTimeout(()=>c.abort(),8000);
+    const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${ll[0]}&lon=${ll[1]}&zoom=16`,{signal:c.signal});
+    const d=await r.json();return d.display_name?d.display_name.split(',').slice(0,3).join(','):null}catch{return null}
+}
+function saveActive(){LS.set('rl_active',{S:{status:S.status,route:S.route,dist:S.dist,max:S.max,startedAt:S.startedAt,pausedMs:S.pausedMs,pauseAt:S.pauseAt||Date.now()}})}
+function recover(){
+  const a=LS.get('rl_active',null);if(!a||!a.S||!a.S.startedAt)return;
+  Object.assign(S,a.S);
+  // an interrupted journey is restored as paused; time while the page was closed is excluded
+  if(S.status==='active'){S.pauseAt=Date.now()}
+  S.status='paused';S.last=null;
+  if(S.route.length){trail.setLatLngs(S.route);setBike(S.route[S.route.length-1],S.heading)}
+  warn('Unfinished journey restored. Press RESUME to continue.');
+}
+
+/* ---------- UI ---------- */
+function ctl(){
+  const c=$('ctl');
+  if(S.status==='idle')c.innerHTML='<button class="btn" id="b1">START JOURNEY</button>';
+  else if(S.status==='active')c.innerHTML='<button class="btn sec" id="b2">PAUSE</button><button class="btn red" id="b3">END</button>';
+  else c.innerHTML='<button class="btn grn" id="b4">RESUME</button><button class="btn red" id="b3">END</button>';
+  const g=id=>$(id);
+  g('b1')&&(g('b1').onclick=start);g('b2')&&(g('b2').onclick=()=>pause());g('b3')&&(g('b3').onclick=end);g('b4')&&(g('b4').onclick=resume);
+}
+function render(){
+  const e=elapsed(),km=S.dist/1000,f=fuelOf(S.dist,cfg.kpl);
+  $('timer').textContent=fmtT(e);
+  $('tl').textContent=(cfg.live&&cfg.db&&S.status!=='idle')?'● LIVE SHARING ON':'Elapsed time';
+  $('timer').style.color=S.status==='paused'?'var(--wn)':'';
+  $('vDist').textContent=km.toFixed(2);
+  $('vSpd').textContent=Math.round(S.status==='active'?S.speed:0);
+  $('vFuel').textContent=f.toFixed(2);
+  $('vAvg').textContent=(e>0?km/(e/3.6e6):0).toFixed(1);
+  $('vCost').textContent=(f*cfg.price).toFixed(2);
+  $('vCur').textContent=cfg.cur;
+}
+setInterval(()=>{
+  if(S.status==='active'){
+    if(Date.now()-S.lastMove>6000)S.speed=0;
+    if(Date.now()-S.lastFix>15000){setGps(null);warn('GPS signal interrupted. Journey time keeps running; distance only counts with a good fix.')}
+  }
+  render();
+},500);
+window.addEventListener('offline',()=>warn('You are offline. Tracking continues and data is kept. Map tiles may not load.'));
+window.addEventListener('online',()=>warn(null));
+window.addEventListener('beforeunload',e=>{if(S.status==='active'){saveActive();e.preventDefault();e.returnValue=''}});
+
+function confirmBox(title,text,ok){
+  return new Promise(res=>{
+    const m=$('modal');m.innerHTML=`<div class="modal panel"><h3>${title}</h3><p>${text}</p><div class="btns"><button class="btn sec" id="mN">CANCEL</button><button class="btn red" id="mY">${ok}</button></div></div>`;
+    m.classList.remove('hide');
+    $('mN').onclick=()=>{m.classList.add('hide');res(false)};
+    $('mY').onclick=()=>{m.classList.add('hide');res(true)};
+  });
+}
+$('bSet').onclick=()=>{
+  const m=$('modal');
+  m.innerHTML=`<div class="modal panel"><h3>Settings</h3>
+  <label>FUEL EFFICIENCY (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kpl}">
+  <label>FUEL PRICE PER LITRE</label><input id="sP" type="number" step="0.01" min="0" value="${cfg.price}">
+  <label>CURRENCY SYMBOL</label><input id="sC" maxlength="4" value="${cfg.cur}">
+  <label>LIVE SHARING (OPTIONAL)</label><div class="btns"><button class="btn sec" id="lvT">${cfg.live?'ON':'OFF'}</button></div>
+  <label>FIREBASE DATABASE URL</label><input id="sD" placeholder="https://xxxx-default-rtdb.firebaseio.com" value="${cfg.db}">
+  <label>SHARE CODE (KEEP SECRET)</label><input id="sCode" value="${cfg.code}">
+  <button class="btn sec" id="lvCopy" style="margin-top:10px;width:100%">COPY VIEWER LINK</button>
+  <label>THEME</label><div class="btns"><button class="btn sec" id="tD">DARK</button><button class="btn sec" id="tL">LIGHT</button></div>
+  <div class="btns" style="margin-top:18px"><button class="btn sec" id="sX">CANCEL</button><button class="btn" id="sS">SAVE</button></div></div>`;
+  m.classList.remove('hide');
+  let lv=cfg.live;$('lvT').onclick=()=>{lv=!lv;$('lvT').textContent=lv?'ON':'OFF'};
+  $('lvCopy').onclick=async()=>{const u=new URL('viewer.html',location.href).href+'#db='+encodeURIComponent($('sD').value.trim())+'&code='+encodeURIComponent($('sCode').value.trim());try{await navigator.clipboard.writeText(u);alert('Viewer link copied. Open it on your laptop.')}catch{prompt('Copy this viewer link:',u)}};
+  $('tD').onclick=()=>{cfg.theme='dark';applyTheme()};$('tL').onclick=()=>{cfg.theme='light';applyTheme()};
+  $('sX').onclick=()=>{cfg=Object.assign(cfg,LS.get('rl_cfg',{theme:'dark'}));applyTheme();m.classList.add('hide')};
+  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+};
+
+/* ---------- summary & history ---------- */
+const locHtml=j=>`<div class="loc"><b>FROM</b> ${j.startName}</div><div class="loc"><b>TO</b> ${j.endName}</div>`;
+function showSummary(j,fromHist){
+  const v=$('sum');v.classList.remove('hide');
+  const f=fuelOf(j.dist,j.kpl),st=(l,val,u)=>`<div class="st"><div class="lbl">${l}</div><div class="v">${val}</div><div class="u">${u}</div></div>`;
+  v.innerHTML=`<div id="smap"></div><div class="sbody">
+  <div class="lbl">${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
+  <div id="sLoc" data-id="${j.id}">${locHtml(j)}</div>
+  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${st('Fuel',f.toFixed(2),'litres')}${st('Fuel cost',(f*j.price).toFixed(2),j.cur)}</div>
+  <div class="btns"><button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
+  $('sClose').onclick=()=>{v.classList.add('hide');if(maps.s){maps.s.remove();maps.s=null}if(fromHist)showHist()};
+  const m=maps.s=L.map('smap',{zoomControl:false});tiles().addTo(m);
+  if(j.route.length>1){const pl=L.polyline(j.route,{color:'#ff6a1a',weight:5}).addTo(m);m.fitBounds(pl.getBounds(),{padding:[30,30]});
+    L.circleMarker(j.route[0],{radius:8,color:'#fff',fillColor:'#2ecc71',fillOpacity:1}).addTo(m);
+    L.circleMarker(j.route[j.route.length-1],{radius:8,color:'#fff',fillColor:'#ff4d4f',fillOpacity:1}).addTo(m)}
+  else if(j.route.length)m.setView(j.route[0],15);else m.setView([23.78,90.4],5);
+}
+function showHist(){
+  const v=$('hist');v.classList.remove('hide');
+  const h=LS.get('rl_hist',[]);
+  v.innerHTML=`<div class="bar"><div class="logo">Journey <b>History</b></div><div class="row"><button class="ib" id="hClr" title="Clear">🗑</button><button class="ib" id="hX">✕</button></div></div><div class="sbody">${h.length?h.map(j=>`<div class="hi panel" data-id="${j.id}"><b>${(j.dist/1000).toFixed(2)} km</b> · ${fmtT(j.dur)}<br><small>${fmtD(j.date)} · ${fuelOf(j.dist,j.kpl).toFixed(2)} L</small></div>`).join(''):'<p style="color:var(--mu);text-align:center;margin-top:40px">No journeys saved yet.</p>'}</div>`;
+  $('hX').onclick=()=>v.classList.add('hide');
+  $('hClr').onclick=async()=>{if(h.length&&await confirmBox('Clear history?','All saved journeys will be deleted. This cannot be undone.','CLEAR')){localStorage.removeItem('rl_hist');showHist()}};
+  v.querySelectorAll('.hi').forEach(el=>el.onclick=()=>{const j=h.find(x=>x.id==el.dataset.id);v.classList.add('hide');showSummary(j,true)});
+}
+$('bHist').onclick=showHist;
+map.on('click',()=>{follow=true});
+
+/* ---------- live sharing (optional, Firebase REST) ---------- */
+let lastLL=null,lastPush=0,lastTrail=null;
+const liveBase=()=>cfg.db.replace(/\/+$/,'')+'/live/'+encodeURIComponent(cfg.code);
+const liveOn=()=>cfg.live&&/^https:\/\//.test(cfg.db)&&cfg.code;
+function liveReset(){lastTrail=null;if(liveOn())fetch(liveBase()+'/trail.json',{method:'DELETE'}).catch(()=>{})}
+function pushLive(force,over){
+  if(!liveOn()||!lastLL||(S.status==='idle'&&!force))return;
+  const n=Date.now();if(!force&&n-lastPush<5000)return;lastPush=n;
+  const body=Object.assign({lat:lastLL[0],lng:lastLL[1],spd:S.status==='active'?S.speed:0,hd:S.heading,dist:S.dist,el:elapsed(),st:S.status,ts:n,cpk:cfg.kpl},over||{});
+  fetch(liveBase()+'/now.json',{method:'PUT',body:JSON.stringify(body),keepalive:true}).catch(()=>{});
+  const r=S.route[S.route.length-1];
+  if(r&&String(r)!==lastTrail){lastTrail=String(r);fetch(liveBase()+'/trail.json',{method:'POST',body:JSON.stringify(r)}).catch(()=>{})}
+}
+
+/* ---------- GPX import ---------- */
+function parseGpx(txt){
+  const x=new DOMParser().parseFromString(txt,'application/xml');
+  if(x.querySelector('parsererror'))throw new Error('bad xml');
+  let n=[...x.getElementsByTagName('trkpt')];if(n.length<2)n=[...x.getElementsByTagName('rtept')];
+  return n.map(e=>({ll:[+e.getAttribute('lat'),+e.getAttribute('lon')],t:Date.parse((e.getElementsByTagName('time')[0]||{}).textContent||'')})).filter(p=>isFinite(p.ll[0])&&isFinite(p.ll[1]));
+}
+function gpxToJourney(pts){
+  const timed=pts.every(p=>isFinite(p.t));
+  let last=pts[0],dist=0,max=0,route=[pts[0].ll],ref=pts[0];
+  for(let i=1;i<pts.length;i++){
+    const p=pts[i];
+    if(timed&&p.t-ref.t>=5000){const v=hav(ref.ll,p.ll)/((p.t-ref.t)/1000);if(v<70)max=Math.max(max,v*3.6);ref=p}
+    const d=hav(last.ll,p.ll);
+    if(timed){const dt=(p.t-last.t)/1000;if(dt<=0||d/dt>70)continue}
+    if(d<4)continue;
+    dist+=d;last=p;route.push(p.ll);
+  }
+  if(route.length>4000){const k=Math.ceil(route.length/4000);route=route.filter((_,i)=>i%k===0||i===route.length-1)}
+  route=route.map(r=>[+r[0].toFixed(6),+r[1].toFixed(6)]);
+  const t0=timed?pts[0].t:Date.now(),t1=timed?pts[pts.length-1].t:Date.now(),dur=timed?t1-t0:0;
+  return{id:Date.now(),date:t0,endTs:t1,dist,dur,avg:dur>0?dist/1000/(dur/3.6e6):0,max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route,startName:route[0].join(', '),endName:route[route.length-1].join(', '),imported:true,untimed:!timed};
+}
+$('bImp').onclick=()=>$('gpxIn').click();
+$('gpxIn').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const pts=parseGpx(await f.text());
+    if(pts.length<2)throw new Error('few points');
+    const j=gpxToJourney(pts);
+    const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h))alert('Storage is full. Clear old journeys.');
+    showSummary(j);
+    if(j.untimed)alert('This file has no time data, so duration and speed are 0.');
+    geoName(j.route[0]).then(n=>{if(n){j.startName=n;upd(j)}});
+    geoName(j.route[j.route.length-1]).then(n=>{if(n){j.endName=n;upd(j)}});
+  }catch{alert('Could not read this GPX file. Please pick a .gpx file exported from your tracking app.')}
+};
+
+/* ---------- music player (your own songs) ---------- */
+const M={a:new Audio(),list:[],i:0};
+M.a.setAttribute('playsinline','');
+M.a.onended=()=>mPlay(M.i+1);
+M.a.onplay=()=>{if(keep)keep.pause();mMS();mUI()};
+M.a.onpause=()=>{if(S.status==='active')keepAlive(true);mUI()};
+function mMS(){
+  if(!('mediaSession' in navigator)||!M.list[M.i])return;
+  navigator.mediaSession.metadata=new MediaMetadata({title:M.list[M.i].n,artist:'RideLog'});
+  const h=(a,f)=>{try{navigator.mediaSession.setActionHandler(a,f)}catch{}};
+  h('play',()=>M.a.play());h('pause',()=>M.a.pause());h('nexttrack',()=>mPlay(M.i+1));h('previoustrack',()=>mPlay(M.i-1));
+}
+function mPlay(i){if(!M.list.length)return;M.i=(i+M.list.length)%M.list.length;M.a.src=M.list[M.i].u;M.a.play().catch(()=>{});mUI()}
+function mLoad(files){
+  M.list.forEach(t=>URL.revokeObjectURL(t.u));
+  M.list=[...files].filter(f=>/^audio\//.test(f.type)||/\.(mp3|m4a|aac|wav|flac|ogg)$/i.test(f.name)).map(f=>({n:f.name.replace(/\.[^.]+$/,''),u:URL.createObjectURL(f)}));
+  M.i=0;if(M.list.length)mPlay(0);else mUI();
+}
+function mUI(){
+  if(!$('mp'))return;
+  $('mNow').textContent=M.list.length?(M.list[M.i].n):'No songs chosen yet';
+  $('mPl').textContent=M.a.paused?'▶':'⏸';
+  $('mLs').innerHTML=M.list.map((t,k)=>`<div class="tr ${k===M.i?'on':''}" data-k="${k}">${t.n.replace(/</g,'&lt;')}</div>`).join('');
+  document.querySelectorAll('.tr').forEach(e=>e.onclick=()=>mPlay(+e.dataset.k));
+}
+function showMusic(){
+  const m=$('modal');
+  m.innerHTML=`<div class="modal panel" id="mp"><h3>🎵 Music</h3><p id="mNow"></p>
+  <div class="btns"><button class="btn sec" id="mPv">⏮</button><button class="btn" id="mPl">▶</button><button class="btn sec" id="mNx">⏭</button></div>
+  <button class="btn sec" id="mCh" style="width:100%;margin-top:10px">CHOOSE SONGS FROM PHONE</button>
+  <div id="mLs" style="margin-top:10px"></div>
+  <button class="btn sec" id="mSp" style="width:100%;margin-top:10px">OPEN SPOTIFY APP</button>
+  <button class="btn sec" id="mX" style="width:100%;margin-top:10px">CLOSE</button></div>`;
+  m.classList.remove('hide');
+  $('mPv').onclick=()=>mPlay(M.i-1);$('mNx').onclick=()=>mPlay(M.i+1);
+  $('mPl').onclick=()=>{if(!M.list.length)return;M.a.paused?M.a.play().catch(()=>{}):M.a.pause()};
+  $('mCh').onclick=()=>$('mIn').click();
+  $('mSp').onclick=()=>{window.location.href='https://open.spotify.com'};
+  $('mX').onclick=()=>m.classList.add('hide');
+  mUI();
+}
+$('mBtn').onclick=showMusic;
+$('mIn').onchange=e=>{const f=e.target.files;if(f&&f.length)mLoad(f);e.target.value=''};
+
+/* ---------- init ---------- */
+ctl();render();recover();ctl();render();
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
