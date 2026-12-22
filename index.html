@@ -68,7 +68,7 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 <div id="warn" class="panel"></div>
 
 <div id="bottom" class="panel">
-  <div class="lbl" style="text-align:center">Elapsed time</div>
+  <div class="lbl" id="tl" style="text-align:center">Elapsed time</div>
   <div id="timer">00:00:00</div>
   <div class="grid">
     <div class="st"><div class="lbl">Distance</div><div class="v" id="vDist">0.00</div><div class="u">km</div></div>
@@ -89,7 +89,8 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 <script>
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
-let cfg=Object.assign({kpl:30,price:0,cur:'৳',theme:'dark'},LS.get('rl_cfg',{}));
+const rcode=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return[...a].map(x=>(x%36).toString(36)).join('')};
+let cfg=Object.assign({kpl:30,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},LS.get('rl_cfg',{}));LS.set('rl_cfg',cfg);
 const S={status:'idle',route:[],dist:0,max:0,startedAt:0,pausedMs:0,pauseAt:0,last:null,lastFix:0,lastMove:0,speed:0,heading:0,watch:null,startLL:null};
 let wake=null,follow=true,maps={};
 
@@ -139,7 +140,7 @@ function onErr(e){
 }
 function onPos(p){
   const c=p.coords,acc=c.accuracy,ll=[c.latitude,c.longitude];
-  S.lastFix=Date.now();setGps(acc);warn(null);
+  S.lastFix=Date.now();setGps(acc);warn(null);lastLL=ll;pushLive();
   if(S.status!=='active'){setBike(ll,S.heading);return}
   if(acc>30)return;                                  // reject inaccurate fixes
   if(!S.last){S.last={ll,ts:p.timestamp};addPt(ll);setBike(ll,S.heading);return}
@@ -156,6 +157,23 @@ function onPos(p){
 }
 function addPt(ll){S.route.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);trail.addLatLng(ll)}
 
+/* ---------- background keep-alive (silent audio) ---------- */
+let keep=null;
+function keepAlive(on){
+  try{
+    if(on){
+      if(!keep){
+        const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+        w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+        v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+        keep=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));keep.loop=true;keep.setAttribute('playsinline','');
+      }
+      keep.play().catch(()=>{});
+      if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:'RideLog tracking',artist:'Journey in progress'});
+    }else if(keep)keep.pause();
+  }catch{}
+}
+
 /* ---------- wake lock ---------- */
 async function lockScreen(){try{if('wakeLock' in navigator&&S.status==='active'){wake=await navigator.wakeLock.request('screen')}}catch{}}
 function unlockScreen(){try{wake&&wake.release()}catch{}wake=null}
@@ -163,18 +181,19 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ---------- journey control ---------- */
 function start(){
+  keepAlive(true);
   if(!startWatch())return;
   Object.assign(S,{status:'active',route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
-  trail.setLatLngs([]);follow=true;lockScreen();saveActive();ctl();render();
+  trail.setLatLngs([]);liveReset();follow=true;lockScreen();saveActive();ctl();render();
 }
-function pause(auto){if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;unlockScreen();saveActive();ctl();render()}
-function resume(){if(S.status!=='paused')return;if(S.watch==null&&!startWatch())return;S.pausedMs+=Date.now()-S.pauseAt;S.status='active';S.last=null;S.lastMove=Date.now();lockScreen();saveActive();ctl();render()}
+function pause(auto){keepAlive(false);if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;pushLive(true);unlockScreen();saveActive();ctl();render()}
+function resume(){if(S.status!=='paused')return;keepAlive(true);if(S.watch==null&&!startWatch())return;S.pausedMs+=Date.now()-S.pauseAt;S.status='active';S.last=null;S.lastMove=Date.now();pushLive(true);lockScreen();saveActive();ctl();render()}
 async function end(){
   if(!await confirmBox('End journey?','Your journey will be saved and a summary will be shown.','END JOURNEY'))return;
-  const dur=elapsed();
+  const dur=elapsed();pushLive(true,{st:'ended',el:dur,spd:0});
   const r=S.route.slice();
   const j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
-  S.status='idle';stopWatch();unlockScreen();localStorage.removeItem('rl_active');
+  S.status='idle';keepAlive(false);stopWatch();unlockScreen();localStorage.removeItem('rl_active');
   const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h)){h.pop();h.shift();alert('Storage is full. Clear old journeys.')}
   ctl();render();showSummary(j);
   geoName(r[0]).then(n=>{if(n){j.startName=n;upd(j)}});
@@ -210,6 +229,7 @@ function ctl(){
 function render(){
   const e=elapsed(),km=S.dist/1000,f=fuelOf(S.dist,cfg.kpl);
   $('timer').textContent=fmtT(e);
+  $('tl').textContent=(cfg.live&&cfg.db&&S.status!=='idle')?'● LIVE SHARING ON':'Elapsed time';
   $('timer').style.color=S.status==='paused'?'var(--wn)':'';
   $('vDist').textContent=km.toFixed(2);
   $('vSpd').textContent=Math.round(S.status==='active'?S.speed:0);
@@ -243,12 +263,18 @@ $('bSet').onclick=()=>{
   <label>FUEL EFFICIENCY (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kpl}">
   <label>FUEL PRICE PER LITRE</label><input id="sP" type="number" step="0.01" min="0" value="${cfg.price}">
   <label>CURRENCY SYMBOL</label><input id="sC" maxlength="4" value="${cfg.cur}">
+  <label>LIVE SHARING (OPTIONAL)</label><div class="btns"><button class="btn sec" id="lvT">${cfg.live?'ON':'OFF'}</button></div>
+  <label>FIREBASE DATABASE URL</label><input id="sD" placeholder="https://xxxx-default-rtdb.firebaseio.com" value="${cfg.db}">
+  <label>SHARE CODE (KEEP SECRET)</label><input id="sCode" value="${cfg.code}">
+  <button class="btn sec" id="lvCopy" style="margin-top:10px;width:100%">COPY VIEWER LINK</button>
   <label>THEME</label><div class="btns"><button class="btn sec" id="tD">DARK</button><button class="btn sec" id="tL">LIGHT</button></div>
   <div class="btns" style="margin-top:18px"><button class="btn sec" id="sX">CANCEL</button><button class="btn" id="sS">SAVE</button></div></div>`;
   m.classList.remove('hide');
+  let lv=cfg.live;$('lvT').onclick=()=>{lv=!lv;$('lvT').textContent=lv?'ON':'OFF'};
+  $('lvCopy').onclick=async()=>{const u=new URL('viewer.html',location.href).href+'#db='+encodeURIComponent($('sD').value.trim())+'&code='+encodeURIComponent($('sCode').value.trim());try{await navigator.clipboard.writeText(u);alert('Viewer link copied. Open it on your laptop.')}catch{prompt('Copy this viewer link:',u)}};
   $('tD').onclick=()=>{cfg.theme='dark';applyTheme()};$('tL').onclick=()=>{cfg.theme='light';applyTheme()};
   $('sX').onclick=()=>{cfg=Object.assign(cfg,LS.get('rl_cfg',{theme:'dark'}));applyTheme();m.classList.add('hide')};
-  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
 };
 
 /* ---------- summary & history ---------- */
@@ -278,6 +304,20 @@ function showHist(){
 }
 $('bHist').onclick=showHist;
 map.on('click',()=>{follow=true});
+
+/* ---------- live sharing (optional, Firebase REST) ---------- */
+let lastLL=null,lastPush=0,lastTrail=null;
+const liveBase=()=>cfg.db.replace(/\/+$/,'')+'/live/'+encodeURIComponent(cfg.code);
+const liveOn=()=>cfg.live&&/^https:\/\//.test(cfg.db)&&cfg.code;
+function liveReset(){lastTrail=null;if(liveOn())fetch(liveBase()+'/trail.json',{method:'DELETE'}).catch(()=>{})}
+function pushLive(force,over){
+  if(!liveOn()||!lastLL||(S.status==='idle'&&!force))return;
+  const n=Date.now();if(!force&&n-lastPush<5000)return;lastPush=n;
+  const body=Object.assign({lat:lastLL[0],lng:lastLL[1],spd:S.status==='active'?S.speed:0,hd:S.heading,dist:S.dist,el:elapsed(),st:S.status,ts:n,cpk:cfg.kpl},over||{});
+  fetch(liveBase()+'/now.json',{method:'PUT',body:JSON.stringify(body),keepalive:true}).catch(()=>{});
+  const r=S.route[S.route.length-1];
+  if(r&&String(r)!==lastTrail){lastTrail=String(r);fetch(liveBase()+'/trail.json',{method:'POST',body:JSON.stringify(r)}).catch(()=>{})}
+}
 
 /* ---------- GPX import ---------- */
 function parseGpx(txt){
