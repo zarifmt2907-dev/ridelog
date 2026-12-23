@@ -130,13 +130,29 @@ function setGps(acc,state){
   d.className='dot '+c;t.textContent=x;
 }
 function warn(msg){const w=$('warn');if(msg){w.textContent=msg;w.classList.add('show')}else w.classList.remove('show')}
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 function startWatch(){
+  if(S.watch!=null)return true;
+  if(NATIVE){
+    const BG=Capacitor.Plugins.BackgroundGeolocation;
+    S.watch='native';
+    S.wp=BG.addWatcher({backgroundMessage:'RideLog is recording your ride',backgroundTitle:'RideLog tracking',requestPermissions:true,stale:false,distanceFilter:0},(l,e)=>{
+      if(e){onErr({code:e.code==='NOT_AUTHORIZED'?1:2});return}
+      onPos({coords:{latitude:l.latitude,longitude:l.longitude,accuracy:l.accuracy,speed:l.speed,heading:l.bearing},timestamp:l.time||Date.now()});
+    });
+    return true;
+  }
   if(!('geolocation' in navigator)){warn('Geolocation is not supported by this browser.');return false}
   if(S.watch!=null)return true;
   S.watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
   return true;
 }
-function stopWatch(){if(S.watch!=null){navigator.geolocation.clearWatch(S.watch);S.watch=null}setGps(null,'off')}
+function stopWatch(){
+  if(S.watch!=null){
+    if(NATIVE){const BG=Capacitor.Plugins.BackgroundGeolocation;S.wp&&S.wp.then(id=>BG.removeWatcher({id}));S.wp=null}
+    else navigator.geolocation.clearWatch(S.watch);
+    S.watch=null}
+  setGps(null,'off')}
 function onErr(e){
   if(e.code===1){setGps(null,'denied');warn('Location permission denied. Allow location for this site in your browser settings, then press START again.');stopWatch();if(S.status!=='idle')pause(true)}
   else if(e.code===2){setGps(null);warn('GPS signal unavailable. Tracking will resume when the signal returns.')}
@@ -166,6 +182,7 @@ let keep=null;
 function keepAlive(on){
   try{
     if(on){
+      if(NATIVE||cfg.keep===false)return;
       if(typeof M!=='undefined'&&!M.a.paused)return;
       if(!keep){
         const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
@@ -268,6 +285,7 @@ $('bSet').onclick=()=>{
   <label>FUEL EFFICIENCY (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kpl}">
   <label>FUEL PRICE PER LITRE</label><input id="sP" type="number" step="0.01" min="0" value="${cfg.price}">
   <label>CURRENCY SYMBOL</label><input id="sC" maxlength="4" value="${cfg.cur}">
+  <label>SILENT KEEP-ALIVE SOUND (HELPS BACKGROUND GPS, STOPS OTHER APPS' MUSIC)</label><div class="btns"><button class="btn sec" id="kpT">${cfg.keep!==false?'ON':'OFF'}</button></div>
   <label>LIVE SHARING (OPTIONAL)</label><div class="btns"><button class="btn sec" id="lvT">${cfg.live?'ON':'OFF'}</button></div>
   <label>FIREBASE DATABASE URL</label><input id="sD" placeholder="https://xxxx-default-rtdb.firebaseio.com" value="${cfg.db}">
   <label>SHARE CODE (KEEP SECRET)</label><input id="sCode" value="${cfg.code}">
@@ -275,11 +293,12 @@ $('bSet').onclick=()=>{
   <label>THEME</label><div class="btns"><button class="btn sec" id="tD">DARK</button><button class="btn sec" id="tL">LIGHT</button></div>
   <div class="btns" style="margin-top:18px"><button class="btn sec" id="sX">CANCEL</button><button class="btn" id="sS">SAVE</button></div></div>`;
   m.classList.remove('hide');
+  let kp=cfg.keep!==false;$('kpT').onclick=()=>{kp=!kp;$('kpT').textContent=kp?'ON':'OFF'};
   let lv=cfg.live;$('lvT').onclick=()=>{lv=!lv;$('lvT').textContent=lv?'ON':'OFF'};
   $('lvCopy').onclick=async()=>{const u=new URL('viewer.html',location.href).href+'#db='+encodeURIComponent($('sD').value.trim())+'&code='+encodeURIComponent($('sCode').value.trim());try{await navigator.clipboard.writeText(u);alert('Viewer link copied. Open it on your laptop.')}catch{prompt('Copy this viewer link:',u)}};
   $('tD').onclick=()=>{cfg.theme='dark';applyTheme()};$('tL').onclick=()=>{cfg.theme='light';applyTheme()};
   $('sX').onclick=()=>{cfg=Object.assign(cfg,LS.get('rl_cfg',{theme:'dark'}));applyTheme();m.classList.add('hide')};
-  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.keep=kp;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
 };
 
 /* ---------- summary & history ---------- */
