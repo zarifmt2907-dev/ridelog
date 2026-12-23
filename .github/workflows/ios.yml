@@ -1,0 +1,46 @@
+name: Build iOS app
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ios.yml'
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install packages
+        run: npm install --legacy-peer-deps
+      - name: Prepare web files (Leaflet stored inside the app)
+        run: |
+          mkdir -p www/lib
+          cp index.html manifest.webmanifest icon.svg www/
+          cp node_modules/leaflet/dist/leaflet.js node_modules/leaflet/dist/leaflet.css www/lib/
+          cp -R node_modules/leaflet/dist/images www/lib/
+          sed -i '' 's#https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js#lib/leaflet.js#; s#https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css#lib/leaflet.css#' www/index.html
+      - name: Add iOS project
+        run: npx cap add ios
+      - name: Location permissions and background mode
+        run: |
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string RideLog records your ride route." $PL
+          /usr/libexec/PlistBuddy -c "Add :NSLocationAlwaysAndWhenInUseUsageDescription string RideLog keeps recording your ride when the screen is locked." $PL
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" $PL
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string location" $PL
+      - name: Sync
+        run: npx cap sync ios
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$PWD/build/App.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+      - name: Make IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -qr RideLog.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RideLog-ipa
+          path: build/RideLog.ipa
