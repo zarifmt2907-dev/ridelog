@@ -148,10 +148,12 @@ function startWatch(){
   return true;
 }
 function stopWatch(){
+  try{
   if(S.watch!=null){
     if(NATIVE){const BG=Capacitor.Plugins.BackgroundGeolocation;S.wp&&S.wp.then(id=>BG.removeWatcher({id}));S.wp=null}
     else navigator.geolocation.clearWatch(S.watch);
     S.watch=null}
+  }catch{S.watch=null}
   setGps(null,'off')}
 function onErr(e){
   if(e.code===1){setGps(null,'denied');warn('Location permission denied. Allow location for this site in your browser settings, then press START again.');stopWatch();if(S.status!=='idle')pause(true)}
@@ -211,15 +213,29 @@ function start(){
 function pause(auto){keepAlive(false);if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;pushLive(true);unlockScreen();saveActive();ctl();render()}
 function resume(){if(S.status!=='paused')return;keepAlive(true);if(S.watch==null&&!startWatch())return;S.pausedMs+=Date.now()-S.pauseAt;S.status='active';S.last=null;S.lastMove=Date.now();pushLive(true);lockScreen();saveActive();ctl();render()}
 async function end(){
+  if(S.status==='idle'){ctl();render();return}   // nothing is running: just repair the buttons
   if(!await confirmBox('End journey?','Your journey will be saved and a summary will be shown.','END JOURNEY'))return;
-  const dur=elapsed();pushLive(true,{st:'ended',el:dur,spd:0});
-  const r=S.route.slice();
-  const j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
-  S.status='idle';keepAlive(false);stopWatch();unlockScreen();localStorage.removeItem('rl_active');
-  const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h)){h.pop();h.shift();alert('Storage is full. Clear old journeys.')}
-  ctl();render();showSummary(j);
-  geoName(r[0]).then(n=>{if(n){j.startName=n;upd(j)}});
-  geoName(r[r.length-1]).then(n=>{if(n){j.endName=n;upd(j)}});
+  let j=null;
+  try{
+    const dur=elapsed(),r=S.route.slice();
+    try{pushLive(true,{st:'ended',el:dur,spd:0})}catch{}
+    j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
+  }catch(e){alert('End journey problem: '+(e&&e.message))}
+  // always reset, even if something above failed
+  S.status='idle';S.speed=0;
+  try{keepAlive(false)}catch{}
+  try{stopWatch()}catch{}
+  try{unlockScreen()}catch{}
+  try{localStorage.removeItem('rl_active')}catch{}
+  ctl();render();
+  if(!j)return;
+  try{
+    const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h)){h.shift();alert('Storage is full. Clear old journeys.')}
+    showSummary(j);
+    const r=j.route;
+    geoName(r[0]).then(n=>{if(n){j.startName=n;upd(j)}});
+    geoName(r[r.length-1]).then(n=>{if(n){j.endName=n;upd(j)}});
+  }catch(e){alert('Summary problem: '+(e&&e.message))}
 }
 function upd(j){const h=LS.get('rl_hist',[]);const i=h.findIndex(x=>x.id===j.id);if(i>-1){h[i]=j;LS.set('rl_hist',h)}const e=$('sLoc');if(e&&e.dataset.id==j.id)e.innerHTML=locHtml(j)}
 async function geoName(ll){
@@ -241,7 +257,7 @@ function recover(){
 
 /* ---------- UI ---------- */
 function ctl(){
-  const c=$('ctl');
+  const c=$('ctl');c.dataset.s=S.status;
   if(S.status==='idle')c.innerHTML='<button class="btn" id="b1">START JOURNEY</button>';
   else if(S.status==='active')c.innerHTML='<button class="btn sec" id="b2">PAUSE</button><button class="btn red" id="b3">END</button>';
   else c.innerHTML='<button class="btn grn" id="b4">RESUME</button><button class="btn red" id="b3">END</button>';
@@ -261,6 +277,7 @@ function render(){
   $('vCur').textContent=cfg.cur;
 }
 setInterval(()=>{
+  if($('ctl').dataset.s!==S.status)ctl();   // heals any button/state mismatch
   if(S.status==='active'){
     if(Date.now()-S.lastMove>6000)S.speed=0;
     if(Date.now()-S.lastFix>15000){setGps(null);warn('GPS signal interrupted. Journey time keeps running; distance only counts with a good fix.')}
@@ -424,6 +441,10 @@ function showMusic(){
 }
 $('mBtn').onclick=showMusic;
 $('mIn').onchange=e=>{const f=e.target.files;if(f&&f.length)mLoad(f);e.target.value=''};
+
+let errShown=false;
+window.addEventListener('error',e=>{if(!errShown){errShown=true;alert('RideLog error: '+(e.message||'unknown'))}});
+window.addEventListener('unhandledrejection',e=>{if(!errShown){errShown=true;alert('RideLog error: '+((e.reason&&e.reason.message)||e.reason))}});
 
 /* ---------- init ---------- */
 ctl();render();recover();ctl();render();
