@@ -53,6 +53,9 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 .bar{display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 8px}
 .moto{transition:transform .4s linear}
 .pulse{animation:p 1.8s infinite}@keyframes p{0%{opacity:.5;r:10}100%{opacity:0;r:24}}
+.acts{display:flex;gap:6px;margin:12px 0 0}.act{flex:1;padding:10px 2px;border-radius:12px;border:0;background:var(--bd);color:var(--tx);font-size:12px;font-weight:700;cursor:pointer}.act.on{background:var(--ac);color:#fff}
+.sw{position:relative;margin-bottom:10px;overflow:hidden;border-radius:22px}.sw .del{position:absolute;right:0;top:0;bottom:0;width:100px;background:var(--er);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.sw .hi{position:relative;margin:0;background:var(--bg);backdrop-filter:none;border:1px solid var(--bd);touch-action:pan-y;user-select:none}
 </style>
 </head>
 <body>
@@ -77,10 +80,11 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
   <div class="grid">
     <div class="st"><div class="lbl">Distance</div><div class="v" id="vDist">0.00</div><div class="u">km</div></div>
     <div class="st"><div class="lbl">Speed</div><div class="v" id="vSpd">0</div><div class="u">km/h</div></div>
-    <div class="st"><div class="lbl">Fuel</div><div class="v" id="vFuel">0.00</div><div class="u">litres</div></div>
+    <div class="st"><div class="lbl" id="lF">Fuel</div><div class="v" id="vFuel">0.00</div><div class="u" id="uF">litres</div></div>
     <div class="st"><div class="lbl">Avg speed</div><div class="v" id="vAvg">0.0</div><div class="u">km/h</div></div>
-    <div class="st" style="grid-column:span 2"><div class="lbl">Fuel cost</div><div class="v" id="vCost">0.00</div><div class="u" id="vCur"></div></div>
+    <div class="st" style="grid-column:span 2"><div class="lbl" id="lC">Fuel cost</div><div class="v" id="vCost">0.00</div><div class="u" id="vCur"></div></div>
   </div>
+  <div class="acts" id="acts" style="margin:0 0 10px"></div>
   <div class="btns" id="ctl"></div>
 </div>
 
@@ -94,7 +98,13 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
 const rcode=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return[...a].map(x=>(x%36).toString(36)).join('')};
-let cfg=Object.assign({kpl:30,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},LS.get('rl_cfg',{}));LS.set('rl_cfg',cfg);
+const _sv=LS.get('rl_cfg',{});
+let cfg=Object.assign({kpl:30,kplBike:_sv.kpl||30,kplCar:12,weight:0,act:'bike',setup:false,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},_sv);LS.set('rl_cfg',cfg);
+const kplFor=a=>a==='car'?cfg.kplCar:cfg.kplBike;
+const KCAL={walk:.55,run:1.0};
+const calOf=(d,a,w)=>(KCAL[a]||0)*(w||0)*d/1000;
+const ICON={walk:'🚶',run:'🏃',bike:'🏍',car:'🚗'};
+const paceOf=(d,ms)=>{if(d<20||ms<=0)return'--:--';const x=Math.round(ms/d);return x>5999?'--:--':pad(Math.floor(x/60))+':'+pad(x%60)};
 const S={status:'idle',route:[],dist:0,max:0,startedAt:0,pausedMs:0,pauseAt:0,last:null,lastFix:0,lastMove:0,speed:0,heading:0,watch:null,startLL:null};
 let wake=null,follow=true,maps={};
 
@@ -205,9 +215,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ---------- journey control ---------- */
 function start(){
+  if((cfg.act==='walk'||cfg.act==='run')&&!cfg.weight){showSetup(true);return}
   keepAlive(true);
   if(!startWatch())return;
-  Object.assign(S,{status:'active',route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
+  Object.assign(S,{status:'active',act:cfg.act,route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
   trail.setLatLngs([]);liveReset();follow=true;lockScreen();saveActive();ctl();render();
 }
 function pause(auto){keepAlive(false);if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;pushLive(true);unlockScreen();saveActive();ctl();render()}
@@ -217,9 +228,9 @@ async function end(){
   if(!await confirmBox('End journey?','Your journey will be saved and a summary will be shown.','END JOURNEY'))return;
   let j=null;
   try{
-    const dur=elapsed(),r=S.route.slice();
+    const dur=elapsed(),r=S.route.slice(),A=S.act||cfg.act;
     try{pushLive(true,{st:'ended',el:dur,spd:0})}catch{}
-    j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
+    j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,act:A,cal:calOf(S.dist,A,cfg.weight),kpl:kplFor(A),price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
   }catch(e){alert('End journey problem: '+(e&&e.message))}
   // always reset, even if something above failed
   S.status='idle';S.speed=0;
@@ -244,7 +255,7 @@ async function geoName(ll){
     const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${ll[0]}&lon=${ll[1]}&zoom=16`,{signal:c.signal});
     const d=await r.json();return d.display_name?d.display_name.split(',').slice(0,3).join(','):null}catch{return null}
 }
-function saveActive(){LS.set('rl_active',{S:{status:S.status,route:S.route,dist:S.dist,max:S.max,startedAt:S.startedAt,pausedMs:S.pausedMs,pauseAt:S.pauseAt||Date.now()}})}
+function saveActive(){LS.set('rl_active',{S:{status:S.status,act:S.act,route:S.route,dist:S.dist,max:S.max,startedAt:S.startedAt,pausedMs:S.pausedMs,pauseAt:S.pauseAt||Date.now()}})}
 function recover(){
   const a=LS.get('rl_active',null);if(!a||!a.S||!a.S.startedAt)return;
   Object.assign(S,a.S);
@@ -265,16 +276,20 @@ function ctl(){
   g('b1')&&(g('b1').onclick=start);g('b2')&&(g('b2').onclick=()=>pause());g('b3')&&(g('b3').onclick=end);g('b4')&&(g('b4').onclick=resume);
 }
 function render(){
-  const e=elapsed(),km=S.dist/1000,f=fuelOf(S.dist,cfg.kpl);
+  const A=S.status==='idle'?cfg.act:(S.act||cfg.act),ride=!(A==='walk'||A==='run');
+  const e=elapsed(),km=S.dist/1000;
   $('timer').textContent=fmtT(e);
-  $('tl').textContent=(cfg.live&&cfg.db&&S.status!=='idle')?'● LIVE SHARING ON':'Elapsed time';
   $('timer').style.color=S.status==='paused'?'var(--wn)':'';
   $('vDist').textContent=km.toFixed(2);
   $('vSpd').textContent=Math.round(S.status==='active'?S.speed:0);
-  $('vFuel').textContent=f.toFixed(2);
   $('vAvg').textContent=(e>0?km/(e/3.6e6):0).toFixed(1);
-  $('vCost').textContent=(f*cfg.price).toFixed(2);
-  $('vCur').textContent=cfg.cur;
+  if(ride){const f=fuelOf(S.dist,kplFor(A));$('lF').textContent='Fuel';$('vFuel').textContent=f.toFixed(2);$('uF').textContent='litres';
+    $('lC').textContent='Fuel cost';$('vCost').textContent=(f*cfg.price).toFixed(2);$('vCur').textContent=cfg.cur}
+  else{$('lF').textContent='Calories';$('vFuel').textContent=Math.round(calOf(S.dist,A,cfg.weight));$('uF').textContent='kcal';
+    $('lC').textContent='Pace';$('vCost').textContent=paceOf(S.dist,e);$('vCur').textContent='min/km'}
+  $('tl').textContent=(cfg.live&&cfg.db&&S.status!=='idle')?'● LIVE SHARING ON':'Elapsed time';
+  $('acts').classList.toggle('hide',S.status!=='idle');
+  document.querySelectorAll('.act').forEach(b=>b.classList.toggle('on',b.dataset.a===cfg.act));
 }
 setInterval(()=>{
   if($('ctl').dataset.s!==S.status)ctl();   // heals any button/state mismatch
@@ -299,7 +314,9 @@ function confirmBox(title,text,ok){
 $('bSet').onclick=()=>{
   const m=$('modal');
   m.innerHTML=`<div class="modal panel"><h3>Settings</h3>
-  <label>FUEL EFFICIENCY (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kpl}">
+  <label>YOUR WEIGHT (KG)</label><input id="sW" type="number" step="0.1" min="0" value="${cfg.weight||''}">
+  <label>BIKE MILEAGE (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kplBike}">
+  <label>CAR MILEAGE (KM PER LITRE)</label><input id="sK2" type="number" step="0.1" min="1" value="${cfg.kplCar}">
   <label>FUEL PRICE PER LITRE</label><input id="sP" type="number" step="0.01" min="0" value="${cfg.price}">
   <label>CURRENCY SYMBOL</label><input id="sC" maxlength="4" value="${cfg.cur}">
   <label>SILENT KEEP-ALIVE SOUND (HELPS BACKGROUND GPS, STOPS OTHER APPS' MUSIC)</label><div class="btns"><button class="btn sec" id="kpT">${cfg.keep!==false?'ON':'OFF'}</button></div>
@@ -308,25 +325,27 @@ $('bSet').onclick=()=>{
   <label>SHARE CODE (KEEP SECRET)</label><input id="sCode" value="${cfg.code}">
   <button class="btn sec" id="lvCopy" style="margin-top:10px;width:100%">COPY VIEWER LINK</button>
   <label>THEME</label><div class="btns"><button class="btn sec" id="tD">DARK</button><button class="btn sec" id="tL">LIGHT</button></div>
+  <button class="btn sec" id="sClr" style="width:100%;margin-top:14px">CLEAR ALL HISTORY</button>
   <div class="btns" style="margin-top:18px"><button class="btn sec" id="sX">CANCEL</button><button class="btn" id="sS">SAVE</button></div></div>`;
   m.classList.remove('hide');
+  $('sClr').onclick=async()=>{if(await confirmBox('Clear all history?','All saved journeys will be deleted. This cannot be undone.','CLEAR ALL'))localStorage.removeItem('rl_hist')};
   let kp=cfg.keep!==false;$('kpT').onclick=()=>{kp=!kp;$('kpT').textContent=kp?'ON':'OFF'};
   let lv=cfg.live;$('lvT').onclick=()=>{lv=!lv;$('lvT').textContent=lv?'ON':'OFF'};
   $('lvCopy').onclick=async()=>{const u=new URL('viewer.html',location.href).href+'#db='+encodeURIComponent($('sD').value.trim())+'&code='+encodeURIComponent($('sCode').value.trim());try{await navigator.clipboard.writeText(u);alert('Viewer link copied. Open it on your laptop.')}catch{prompt('Copy this viewer link:',u)}};
   $('tD').onclick=()=>{cfg.theme='dark';applyTheme()};$('tL').onclick=()=>{cfg.theme='light';applyTheme()};
   $('sX').onclick=()=>{cfg=Object.assign(cfg,LS.get('rl_cfg',{theme:'dark'}));applyTheme();m.classList.add('hide')};
-  $('sS').onclick=()=>{cfg.kpl=Math.max(1,parseFloat($('sK').value)||30);cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.keep=kp;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+  $('sS').onclick=()=>{cfg.kplBike=Math.max(1,parseFloat($('sK').value)||30);cfg.kplCar=Math.max(1,parseFloat($('sK2').value)||12);cfg.weight=Math.max(0,parseFloat($('sW').value)||0);cfg.setup=true;cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.keep=kp;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
 };
 
 /* ---------- summary & history ---------- */
 const locHtml=j=>`<div class="loc"><b>FROM</b> ${j.startName}</div><div class="loc"><b>TO</b> ${j.endName}</div>`;
 function showSummary(j,fromHist){
   const v=$('sum');v.classList.remove('hide');
-  const f=fuelOf(j.dist,j.kpl),st=(l,val,u)=>`<div class="st"><div class="lbl">${l}</div><div class="v">${val}</div><div class="u">${u}</div></div>`;
+  const ride=!(j.act==='walk'||j.act==='run'),f=fuelOf(j.dist,j.kpl),st=(l,val,u)=>`<div class="st"><div class="lbl">${l}</div><div class="v">${val}</div><div class="u">${u}</div></div>`;
   v.innerHTML=`<div id="smap"></div><div class="sbody">
-  <div class="lbl">${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
+  <div class="lbl">${ICON[j.act||'bike']} ${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
   <div id="sLoc" data-id="${j.id}">${locHtml(j)}</div>
-  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${st('Fuel',f.toFixed(2),'litres')}${st('Fuel cost',(f*j.price).toFixed(2),j.cur)}</div>
+  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
   <div class="btns"><button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
   $('sClose').onclick=()=>{v.classList.add('hide');if(maps.s){maps.s.remove();maps.s=null}if(fromHist)showHist()};
   const m=maps.s=L.map('smap',{zoomControl:false});tiles().addTo(m);
@@ -337,11 +356,19 @@ function showSummary(j,fromHist){
 }
 function showHist(){
   const v=$('hist');v.classList.remove('hide');
-  const h=LS.get('rl_hist',[]);
-  v.innerHTML=`<div class="bar"><div class="logo">Journey <b>History</b></div><div class="row"><button class="ib" id="hClr" title="Clear">🗑</button><button class="ib" id="hX">✕</button></div></div><div class="sbody">${h.length?h.map(j=>`<div class="hi panel" data-id="${j.id}"><b>${(j.dist/1000).toFixed(2)} km</b> · ${fmtT(j.dur)}<br><small>${fmtD(j.date)} · ${fuelOf(j.dist,j.kpl).toFixed(2)} L</small></div>`).join(''):'<p style="color:var(--mu);text-align:center;margin-top:40px">No journeys saved yet.</p>'}</div>`;
+  let h=LS.get('rl_hist',[]);
+  const item=j=>{const a=j.act||'bike',w=a==='walk'||a==='run';return `<div class="sw"><div class="del" data-del="${j.id}">DELETE</div><div class="hi panel" data-id="${j.id}"><b>${ICON[a]} ${(j.dist/1000).toFixed(2)} km</b> · ${fmtT(j.dur)}<br><small>${fmtD(j.date)} · ${w?Math.round(j.cal||0)+' kcal':fuelOf(j.dist,j.kpl).toFixed(2)+' L'}</small></div></div>`};
+  v.innerHTML=`<div class="bar"><div class="logo">Journey <b>History</b></div><button class="ib" id="hX">✕</button></div><div class="sbody">${h.length?'<div class="lbl" style="margin:0 0 10px">Swipe left on a journey to delete it</div>'+h.map(item).join(''):'<p style="color:var(--mu);text-align:center;margin-top:40px">No journeys saved yet.</p>'}</div>`;
   $('hX').onclick=()=>v.classList.add('hide');
-  $('hClr').onclick=async()=>{if(h.length&&await confirmBox('Clear history?','All saved journeys will be deleted. This cannot be undone.','CLEAR')){localStorage.removeItem('rl_hist');showHist()}};
-  v.querySelectorAll('.hi').forEach(el=>el.onclick=()=>{const j=h.find(x=>x.id==el.dataset.id);v.classList.add('hide');showSummary(j,true)});
+  v.querySelectorAll('.hi').forEach(it=>{
+    let x0=0,dx=0,drag=false,moved=false,open=false;
+    const set=(px,anim)=>{it.style.transition=anim?'transform .2s':'none';it.style.transform=`translateX(${px}px)`};
+    it.onpointerdown=e=>{x0=e.clientX;dx=0;drag=true;moved=false;try{it.setPointerCapture(e.pointerId)}catch{}};
+    it.onpointermove=e=>{if(!drag)return;dx=e.clientX-x0;if(Math.abs(dx)>6)moved=true;set(Math.max(-110,Math.min(0,(open?-100:0)+dx)))};
+    it.onpointerup=it.onpointercancel=()=>{if(!drag)return;drag=false;open=(open?-100:0)+dx<-50;set(open?-100:0,true)};
+    it.onclick=()=>{if(moved)return;if(open){open=false;set(0,true);return}const j=h.find(x=>x.id==it.dataset.id);v.classList.add('hide');showSummary(j,true)};
+  });
+  v.querySelectorAll('.del').forEach(d=>d.onclick=()=>{h=h.filter(x=>x.id!=d.dataset.del);LS.set('rl_hist',h);showHist()});
 }
 $('bHist').onclick=showHist;
 map.on('click',()=>{follow=true});
@@ -354,7 +381,7 @@ function liveReset(){lastTrail=null;if(liveOn())fetch(liveBase()+'/trail.json',{
 function pushLive(force,over){
   if(!liveOn()||!lastLL||(S.status==='idle'&&!force))return;
   const n=Date.now();if(!force&&n-lastPush<5000)return;lastPush=n;
-  const body=Object.assign({lat:lastLL[0],lng:lastLL[1],spd:S.status==='active'?S.speed:0,hd:S.heading,dist:S.dist,el:elapsed(),st:S.status,ts:n,cpk:cfg.kpl},over||{});
+  const body=Object.assign({lat:lastLL[0],lng:lastLL[1],spd:S.status==='active'?S.speed:0,hd:S.heading,dist:S.dist,el:elapsed(),st:S.status,ts:n,cpk:kplFor(S.act||cfg.act)},over||{});
   fetch(liveBase()+'/now.json',{method:'PUT',body:JSON.stringify(body),keepalive:true}).catch(()=>{});
   const r=S.route[S.route.length-1];
   if(r&&String(r)!==lastTrail){lastTrail=String(r);fetch(liveBase()+'/trail.json',{method:'POST',body:JSON.stringify(r)}).catch(()=>{})}
@@ -381,7 +408,7 @@ function gpxToJourney(pts){
   if(route.length>4000){const k=Math.ceil(route.length/4000);route=route.filter((_,i)=>i%k===0||i===route.length-1)}
   route=route.map(r=>[+r[0].toFixed(6),+r[1].toFixed(6)]);
   const t0=timed?pts[0].t:Date.now(),t1=timed?pts[pts.length-1].t:Date.now(),dur=timed?t1-t0:0;
-  return{id:Date.now(),date:t0,endTs:t1,dist,dur,avg:dur>0?dist/1000/(dur/3.6e6):0,max,kpl:cfg.kpl,price:cfg.price,cur:cfg.cur,route,startName:route[0].join(', '),endName:route[route.length-1].join(', '),imported:true,untimed:!timed};
+  return{id:Date.now(),date:t0,endTs:t1,dist,dur,avg:dur>0?dist/1000/(dur/3.6e6):0,max,act:cfg.act,cal:calOf(dist,cfg.act,cfg.weight),kpl:kplFor(cfg.act),price:cfg.price,cur:cfg.cur,route,startName:route[0].join(', '),endName:route[route.length-1].join(', '),imported:true,untimed:!timed};
 }
 $('bImp').onclick=()=>$('gpxIn').click();
 $('gpxIn').onchange=async e=>{
@@ -442,12 +469,27 @@ function showMusic(){
 $('mBtn').onclick=showMusic;
 $('mIn').onchange=e=>{const f=e.target.files;if(f&&f.length)mLoad(f);e.target.value=''};
 
+function showSetup(need){
+  const m=$('modal');
+  m.innerHTML=`<div class="modal panel"><h3>Set up RideLog</h3><p>${need?'Enter your weight to count calories.':'Set these once. You can change them later in Settings.'}</p>
+  <label>YOUR WEIGHT (KG)</label><input id="wW" type="number" min="20" step="0.1" value="${cfg.weight||''}">
+  <label>BIKE MILEAGE (KM PER LITRE)</label><input id="wB" type="number" min="1" step="0.1" value="${cfg.kplBike}">
+  <label>CAR MILEAGE (KM PER LITRE)</label><input id="wC" type="number" min="1" step="0.1" value="${cfg.kplCar}">
+  <label>FUEL PRICE PER LITRE (OPTIONAL)</label><input id="wP" type="number" min="0" step="0.01" value="${cfg.price||''}">
+  <div class="btns" style="margin-top:18px"><button class="btn sec" id="wL">LATER</button><button class="btn" id="wS">SAVE</button></div></div>`;
+  m.classList.remove('hide');
+  $('wL').onclick=()=>m.classList.add('hide');
+  $('wS').onclick=()=>{cfg.weight=Math.max(0,parseFloat($('wW').value)||0);cfg.kplBike=Math.max(1,parseFloat($('wB').value)||30);cfg.kplCar=Math.max(1,parseFloat($('wC').value)||12);cfg.price=Math.max(0,parseFloat($('wP').value)||0);cfg.setup=true;LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+}
+$('acts').innerHTML=[['walk','🚶','Walk'],['run','🏃','Run'],['bike','🏍','Bike'],['car','🚗','Car']].map(a=>`<button class="act" data-a="${a[0]}">${a[1]} ${a[2]}</button>`).join('');
+document.querySelectorAll('.act').forEach(b=>b.onclick=()=>{cfg.act=b.dataset.a;LS.set('rl_cfg',cfg);render()});
 let errShown=false;
 window.addEventListener('error',e=>{if(!errShown){errShown=true;alert('RideLog error: '+(e.message||'unknown'))}});
 window.addEventListener('unhandledrejection',e=>{if(!errShown){errShown=true;alert('RideLog error: '+((e.reason&&e.reason.message)||e.reason))}});
 
 /* ---------- init ---------- */
 ctl();render();recover();ctl();render();
+if(!cfg.setup)setTimeout(()=>showSetup(false),400);
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
