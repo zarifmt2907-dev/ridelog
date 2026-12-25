@@ -56,6 +56,7 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 .acts{display:flex;gap:6px;margin:12px 0 0}.act{flex:1;padding:10px 2px;border-radius:12px;border:0;background:var(--bd);color:var(--tx);font-size:12px;font-weight:700;cursor:pointer}.act.on{background:var(--ac);color:#fff}
 .sw{position:relative;margin-bottom:10px;overflow:hidden;border-radius:22px}.sw .del{position:absolute;right:0;top:0;bottom:0;width:100px;background:var(--er);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sw .hi{position:relative;margin:0;background:var(--bg);backdrop-filter:none;border:1px solid var(--bd);touch-action:pan-y;user-select:none}
+#d3{position:absolute;inset:0;z-index:960;background:var(--bg);display:flex;flex-direction:column}
 </style>
 </head>
 <body>
@@ -91,6 +92,7 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 <input type="file" id="gpxIn" class="hide">
 <div id="sum" class="hide"></div>
 <div id="hist" class="hide"></div>
+<div id="d3" class="hide"></div>
 <div id="modal" class="overlay hide"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -99,11 +101,12 @@ const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
 const rcode=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return[...a].map(x=>(x%36).toString(36)).join('')};
 const _sv=LS.get('rl_cfg',{});
-let cfg=Object.assign({kpl:30,kplBike:_sv.kpl||30,kplCar:12,weight:0,act:'bike',setup:false,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},_sv);LS.set('rl_cfg',cfg);
+let cfg=Object.assign({call:'',kpl:30,kplBike:_sv.kpl||30,kplCar:12,weight:0,act:'bike',setup:false,price:0,cur:'৳',theme:'dark',db:'',live:false,code:rcode()},_sv);LS.set('rl_cfg',cfg);
 const kplFor=a=>a==='car'?cfg.kplCar:cfg.kplBike;
 const KCAL={walk:.55,run:1.0};
 const calOf=(d,a,w)=>(KCAL[a]||0)*(w||0)*d/1000;
-const ICON={walk:'🚶',run:'🏃',bike:'🏍',car:'🚗'};
+const ICON={walk:'🚶',run:'🏃',bike:'🏍',car:'🚗',fly:'✈️'};
+const ftOf=m=>m==null?'--':Math.round(m*3.28084).toLocaleString();
 const paceOf=(d,ms)=>{if(d<20||ms<=0)return'--:--';const x=Math.round(ms/d);return x>5999?'--:--':pad(Math.floor(x/60))+':'+pad(x%60)};
 const S={status:'idle',route:[],dist:0,max:0,startedAt:0,pausedMs:0,pauseAt:0,last:null,lastFix:0,lastMove:0,speed:0,heading:0,watch:null,startLL:null};
 let wake=null,follow=true,maps={};
@@ -148,7 +151,7 @@ function startWatch(){
     S.watch='native';
     S.wp=BG.addWatcher({backgroundMessage:'RideLog is recording your ride',backgroundTitle:'RideLog tracking',requestPermissions:true,stale:false,distanceFilter:0},(l,e)=>{
       if(e){onErr({code:e.code==='NOT_AUTHORIZED'?1:2});return}
-      onPos({coords:{latitude:l.latitude,longitude:l.longitude,accuracy:l.accuracy,speed:l.speed,heading:l.bearing},timestamp:l.time||Date.now()});
+      onPos({coords:{latitude:l.latitude,longitude:l.longitude,accuracy:l.accuracy,speed:l.speed,heading:l.bearing,altitude:l.altitude},timestamp:l.time||Date.now()});
     });
     return true;
   }
@@ -174,39 +177,24 @@ function onPos(p){
   const c=p.coords,acc=c.accuracy,ll=[c.latitude,c.longitude];
   S.lastFix=Date.now();setGps(acc);warn(null);lastLL=ll;pushLive();
   if(S.status!=='active'){setBike(ll,S.heading);return}
-  if(acc>30)return;                                  // reject inaccurate fixes
-  if(!S.last){S.last={ll,ts:p.timestamp};addPt(ll);setBike(ll,S.heading);return}
+  if(acc>30)return;
+  let al=null;
+  if(S.act==='fly'&&c.altitude!=null&&isFinite(c.altitude)){S.alt=S.alt==null?c.altitude:S.alt*.7+c.altitude*.3;al=S.alt;S.maxAlt=Math.max(S.maxAlt==null?al:S.maxAlt,al);S.minAlt=Math.min(S.minAlt==null?al:S.minAlt,al)}                                  // reject inaccurate fixes
+  if(!S.last){S.last={ll,ts:p.timestamp};addPt(ll,al,p.timestamp);setBike(ll,S.heading);return}
   const d=hav(S.last.ll,ll),dt=(p.timestamp-S.last.ts)/1000;
   if(dt<=0)return;
   const v=d/dt;
-  if(v>70){return}                                   // >252 km/h jump = GPS error
+  if(v>(S.act==='fly'?700:70)){return}                                   // >252 km/h jump = GPS error
   if(d<Math.max(4,acc*.5)){if(c.speed!=null&&c.speed<1)S.speed=0;return} // jitter
   S.dist+=d;
   let kmh=(c.speed!=null&&c.speed>=0)?c.speed*3.6:v*3.6;
-  S.speed=kmh;S.lastMove=Date.now();if(kmh<200)S.max=Math.max(S.max,kmh);
+  S.speed=kmh;S.lastMove=Date.now();if(kmh<(S.act==='fly'?3000:200))S.max=Math.max(S.max,kmh);
   S.heading=(c.heading!=null&&!isNaN(c.heading)&&kmh>3)?c.heading:bearing(S.last.ll,ll);
-  S.last={ll,ts:p.timestamp};addPt(ll);setBike(ll,S.heading);saveActive();render();
+  S.last={ll,ts:p.timestamp};addPt(ll,al,p.timestamp);setBike(ll,S.heading);saveActive();render();
 }
-function addPt(ll){S.route.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);trail.addLatLng(ll)}
+function addPt(ll,al,ts){const r=[+ll[0].toFixed(6),+ll[1].toFixed(6)];if(S.act==='fly'&&al!=null)r.push(Math.round(al*10)/10,Math.round((ts-S.startedAt)/1000));S.route.push(r);trail.addLatLng(ll)}
 
-/* ---------- background keep-alive (silent audio) ---------- */
-let keep=null;
-function keepAlive(on){
-  try{
-    if(on){
-      if(NATIVE||cfg.keep===false)return;
-      if(typeof M!=='undefined'&&!M.a.paused)return;
-      if(!keep){
-        const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
-        w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
-        v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
-        keep=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));keep.loop=true;keep.setAttribute('playsinline','');
-      }
-      keep.play().catch(()=>{});
-      if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:'RideLog tracking',artist:'Journey in progress'});
-    }else if(keep)keep.pause();
-  }catch{}
-}
+function keepAlive(){}   // silent sound removed
 
 /* ---------- wake lock ---------- */
 async function lockScreen(){try{if('wakeLock' in navigator&&S.status==='active'){wake=await navigator.wakeLock.request('screen')}}catch{}}
@@ -218,7 +206,7 @@ function start(){
   if((cfg.act==='walk'||cfg.act==='run')&&!cfg.weight){showSetup(true);return}
   keepAlive(true);
   if(!startWatch())return;
-  Object.assign(S,{status:'active',act:cfg.act,route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
+  Object.assign(S,{status:'active',act:cfg.act,alt:null,maxAlt:null,minAlt:null,route:[],dist:0,max:0,startedAt:Date.now(),pausedMs:0,pauseAt:0,last:null,lastMove:Date.now(),speed:0,startLL:null});
   trail.setLatLngs([]);liveReset();follow=true;lockScreen();saveActive();ctl();render();
 }
 function pause(auto){keepAlive(false);if(S.status!=='active')return;S.status='paused';S.pauseAt=Date.now();S.speed=0;pushLive(true);unlockScreen();saveActive();ctl();render()}
@@ -230,10 +218,10 @@ async function end(){
   try{
     const dur=elapsed(),r=S.route.slice(),A=S.act||cfg.act;
     try{pushLive(true,{st:'ended',el:dur,spd:0})}catch{}
-    j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,act:A,cal:calOf(S.dist,A,cfg.weight),kpl:kplFor(A),price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].join(', '):'Unknown',endName:r.length?r[r.length-1].join(', '):'Unknown'};
+    j={id:Date.now(),date:S.startedAt,endTs:Date.now(),dist:S.dist,dur,avg:dur>0?S.dist/1000/(dur/3.6e6):0,max:S.max,act:A,cal:calOf(S.dist,A,cfg.weight),kpl:kplFor(A),price:cfg.price,cur:cfg.cur,route:r,startName:r[0]?r[0].slice(0,2).join(', '):'Unknown',endName:r.length?r[r.length-1].slice(0,2).join(', '):'Unknown',maxAlt:S.maxAlt,minAlt:S.minAlt,call:cfg.call||''};
   }catch(e){alert('End journey problem: '+(e&&e.message))}
   // always reset, even if something above failed
-  S.status='idle';S.speed=0;
+  S.status='idle';S.speed=0;S.alt=null;S.maxAlt=null;S.minAlt=null;
   try{keepAlive(false)}catch{}
   try{stopWatch()}catch{}
   try{unlockScreen()}catch{}
@@ -255,14 +243,14 @@ async function geoName(ll){
     const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${ll[0]}&lon=${ll[1]}&zoom=16`,{signal:c.signal});
     const d=await r.json();return d.display_name?d.display_name.split(',').slice(0,3).join(','):null}catch{return null}
 }
-function saveActive(){LS.set('rl_active',{S:{status:S.status,act:S.act,route:S.route,dist:S.dist,max:S.max,startedAt:S.startedAt,pausedMs:S.pausedMs,pauseAt:S.pauseAt||Date.now()}})}
+function saveActive(){LS.set('rl_active',{S:{status:S.status,act:S.act,alt:S.alt,maxAlt:S.maxAlt,minAlt:S.minAlt,route:S.route,dist:S.dist,max:S.max,startedAt:S.startedAt,pausedMs:S.pausedMs,pauseAt:S.pauseAt||Date.now()}})}
 function recover(){
   const a=LS.get('rl_active',null);if(!a||!a.S||!a.S.startedAt)return;
   Object.assign(S,a.S);
   // an interrupted journey is restored as paused; time while the page was closed is excluded
   if(S.status==='active'){S.pauseAt=Date.now()}
   S.status='paused';S.last=null;
-  if(S.route.length){trail.setLatLngs(S.route);setBike(S.route[S.route.length-1],S.heading)}
+  if(S.route.length){trail.setLatLngs(S.route.map(r=>[r[0],r[1]]));setBike(S.route[S.route.length-1].slice(0,2),S.heading)}
   warn('Unfinished journey restored. Press RESUME to continue.');
 }
 
@@ -276,14 +264,15 @@ function ctl(){
   g('b1')&&(g('b1').onclick=start);g('b2')&&(g('b2').onclick=()=>pause());g('b3')&&(g('b3').onclick=end);g('b4')&&(g('b4').onclick=resume);
 }
 function render(){
-  const A=S.status==='idle'?cfg.act:(S.act||cfg.act),ride=!(A==='walk'||A==='run');
+  const A=S.status==='idle'?cfg.act:(S.act||cfg.act),ride=!(A==='walk'||A==='run'||A==='fly');
   const e=elapsed(),km=S.dist/1000;
   $('timer').textContent=fmtT(e);
   $('timer').style.color=S.status==='paused'?'var(--wn)':'';
   $('vDist').textContent=km.toFixed(2);
   $('vSpd').textContent=Math.round(S.status==='active'?S.speed:0);
   $('vAvg').textContent=(e>0?km/(e/3.6e6):0).toFixed(1);
-  if(ride){const f=fuelOf(S.dist,kplFor(A));$('lF').textContent='Fuel';$('vFuel').textContent=f.toFixed(2);$('uF').textContent='litres';
+  if(A==='fly'){$('lF').textContent='Height';$('vFuel').textContent=ftOf(S.alt);$('uF').textContent='ft';$('lC').textContent='Max height';$('vCost').textContent=ftOf(S.maxAlt);$('vCur').textContent='ft'}
+  else if(ride){const f=fuelOf(S.dist,kplFor(A));$('lF').textContent='Fuel';$('vFuel').textContent=f.toFixed(2);$('uF').textContent='litres';
     $('lC').textContent='Fuel cost';$('vCost').textContent=(f*cfg.price).toFixed(2);$('vCur').textContent=cfg.cur}
   else{$('lF').textContent='Calories';$('vFuel').textContent=Math.round(calOf(S.dist,A,cfg.weight));$('uF').textContent='kcal';
     $('lC').textContent='Pace';$('vCost').textContent=paceOf(S.dist,e);$('vCur').textContent='min/km'}
@@ -315,11 +304,11 @@ $('bSet').onclick=()=>{
   const m=$('modal');
   m.innerHTML=`<div class="modal panel"><h3>Settings</h3>
   <label>YOUR WEIGHT (KG)</label><input id="sW" type="number" step="0.1" min="0" value="${cfg.weight||''}">
+  <label>YOUR CALLSIGN (FOR FLIGHT DEBRIEF)</label><input id="sCall" maxlength="12" value="${cfg.call||''}">
   <label>BIKE MILEAGE (KM PER LITRE)</label><input id="sK" type="number" step="0.1" min="1" value="${cfg.kplBike}">
   <label>CAR MILEAGE (KM PER LITRE)</label><input id="sK2" type="number" step="0.1" min="1" value="${cfg.kplCar}">
   <label>FUEL PRICE PER LITRE</label><input id="sP" type="number" step="0.01" min="0" value="${cfg.price}">
   <label>CURRENCY SYMBOL</label><input id="sC" maxlength="4" value="${cfg.cur}">
-  <label>SILENT KEEP-ALIVE SOUND (HELPS BACKGROUND GPS, STOPS OTHER APPS' MUSIC)</label><div class="btns"><button class="btn sec" id="kpT">${cfg.keep!==false?'ON':'OFF'}</button></div>
   <label>LIVE SHARING (OPTIONAL)</label><div class="btns"><button class="btn sec" id="lvT">${cfg.live?'ON':'OFF'}</button></div>
   <label>FIREBASE DATABASE URL</label><input id="sD" placeholder="https://xxxx-default-rtdb.firebaseio.com" value="${cfg.db}">
   <label>SHARE CODE (KEEP SECRET)</label><input id="sCode" value="${cfg.code}">
@@ -329,35 +318,37 @@ $('bSet').onclick=()=>{
   <div class="btns" style="margin-top:18px"><button class="btn sec" id="sX">CANCEL</button><button class="btn" id="sS">SAVE</button></div></div>`;
   m.classList.remove('hide');
   $('sClr').onclick=async()=>{if(await confirmBox('Clear all history?','All saved journeys will be deleted. This cannot be undone.','CLEAR ALL'))localStorage.removeItem('rl_hist')};
-  let kp=cfg.keep!==false;$('kpT').onclick=()=>{kp=!kp;$('kpT').textContent=kp?'ON':'OFF'};
   let lv=cfg.live;$('lvT').onclick=()=>{lv=!lv;$('lvT').textContent=lv?'ON':'OFF'};
   $('lvCopy').onclick=async()=>{const u=new URL('viewer.html',location.href).href+'#db='+encodeURIComponent($('sD').value.trim())+'&code='+encodeURIComponent($('sCode').value.trim());try{await navigator.clipboard.writeText(u);alert('Viewer link copied. Open it on your laptop.')}catch{prompt('Copy this viewer link:',u)}};
   $('tD').onclick=()=>{cfg.theme='dark';applyTheme()};$('tL').onclick=()=>{cfg.theme='light';applyTheme()};
   $('sX').onclick=()=>{cfg=Object.assign(cfg,LS.get('rl_cfg',{theme:'dark'}));applyTheme();m.classList.add('hide')};
-  $('sS').onclick=()=>{cfg.kplBike=Math.max(1,parseFloat($('sK').value)||30);cfg.kplCar=Math.max(1,parseFloat($('sK2').value)||12);cfg.weight=Math.max(0,parseFloat($('sW').value)||0);cfg.setup=true;cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.keep=kp;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
+  $('sS').onclick=()=>{cfg.kplBike=Math.max(1,parseFloat($('sK').value)||30);cfg.kplCar=Math.max(1,parseFloat($('sK2').value)||12);cfg.weight=Math.max(0,parseFloat($('sW').value)||0);cfg.call=($('sCall').value||'').trim().slice(0,12);cfg.setup=true;cfg.price=Math.max(0,parseFloat($('sP').value)||0);cfg.cur=$('sC').value||'৳';cfg.live=lv;cfg.db=$('sD').value.trim().replace(/\/+$/,'');cfg.code=($('sCode').value.replace(/[^A-Za-z0-9_-]/g,'')||rcode());LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
 };
 
 /* ---------- summary & history ---------- */
 const locHtml=j=>`<div class="loc"><b>FROM</b> ${j.startName}</div><div class="loc"><b>TO</b> ${j.endName}</div>`;
 function showSummary(j,fromHist){
   const v=$('sum');v.classList.remove('hide');
-  const ride=!(j.act==='walk'||j.act==='run'),f=fuelOf(j.dist,j.kpl),st=(l,val,u)=>`<div class="st"><div class="lbl">${l}</div><div class="v">${val}</div><div class="u">${u}</div></div>`;
+  const fly=j.act==='fly',ride=!(j.act==='walk'||j.act==='run'||fly),f=fuelOf(j.dist,j.kpl),st=(l,val,u)=>`<div class="st"><div class="lbl">${l}</div><div class="v">${val}</div><div class="u">${u}</div></div>`;
   v.innerHTML=`<div id="smap"></div><div class="sbody">
   <div class="lbl">${ICON[j.act||'bike']} ${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
   <div id="sLoc" data-id="${j.id}">${locHtml(j)}</div>
-  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
-  <div class="btns"><button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
+  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${fly?st('Max height',ftOf(j.maxAlt),'ft')+st('Min height',ftOf(j.minAlt),'ft'):ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
+  <div class="btns">${fly?'<button class="btn sec" id="s3d" style="font-size:13px">3D DEBRIEF</button><button class="btn sec" id="sShare" style="font-size:13px">SHARE</button>':''}<button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
   $('sClose').onclick=()=>{v.classList.add('hide');if(maps.s){maps.s.remove();maps.s=null}if(fromHist)showHist()};
+  if($('s3d'))$('s3d').onclick=()=>show3D([j]);
+  if($('sShare'))$('sShare').onclick=()=>shareFlight(j);
   const m=maps.s=L.map('smap',{zoomControl:false});tiles().addTo(m);
-  if(j.route.length>1){const pl=L.polyline(j.route,{color:'#ff6a1a',weight:5}).addTo(m);m.fitBounds(pl.getBounds(),{padding:[30,30]});
-    L.circleMarker(j.route[0],{radius:8,color:'#fff',fillColor:'#2ecc71',fillOpacity:1}).addTo(m);
-    L.circleMarker(j.route[j.route.length-1],{radius:8,color:'#fff',fillColor:'#ff4d4f',fillOpacity:1}).addTo(m)}
-  else if(j.route.length)m.setView(j.route[0],15);else m.setView([23.78,90.4],5);
+  const rt=j.route.map(r=>[r[0],r[1]]);
+  if(rt.length>1){const pl=L.polyline(rt,{color:'#ff6a1a',weight:5}).addTo(m);m.fitBounds(pl.getBounds(),{padding:[30,30]});
+    L.circleMarker(rt[0],{radius:8,color:'#fff',fillColor:'#2ecc71',fillOpacity:1}).addTo(m);
+    L.circleMarker(rt[rt.length-1],{radius:8,color:'#fff',fillColor:'#ff4d4f',fillOpacity:1}).addTo(m)}
+  else if(rt.length)m.setView(rt[0],15);else m.setView([23.78,90.4],5);
 }
 function showHist(){
   const v=$('hist');v.classList.remove('hide');
   let h=LS.get('rl_hist',[]);
-  const item=j=>{const a=j.act||'bike',w=a==='walk'||a==='run';return `<div class="sw"><div class="del" data-del="${j.id}">DELETE</div><div class="hi panel" data-id="${j.id}"><b>${ICON[a]} ${(j.dist/1000).toFixed(2)} km</b> · ${fmtT(j.dur)}<br><small>${fmtD(j.date)} · ${w?Math.round(j.cal||0)+' kcal':fuelOf(j.dist,j.kpl).toFixed(2)+' L'}</small></div></div>`};
+  const item=j=>{const a=j.act||'bike',w=a==='walk'||a==='run';return `<div class="sw"><div class="del" data-del="${j.id}">DELETE</div><div class="hi panel" data-id="${j.id}"><b>${ICON[a]} ${(j.dist/1000).toFixed(2)} km</b> · ${fmtT(j.dur)}<br><small>${fmtD(j.date)}${j.imported?' · '+(j.call||'imported'):''} · ${a==='fly'?ftOf(j.maxAlt)+' ft max':w?Math.round(j.cal||0)+' kcal':fuelOf(j.dist,j.kpl).toFixed(2)+' L'}</small></div></div>`};
   v.innerHTML=`<div class="bar"><div class="logo">Journey <b>History</b></div><button class="ib" id="hX">✕</button></div><div class="sbody">${h.length?'<div class="lbl" style="margin:0 0 10px">Swipe left on a journey to delete it</div>'+h.map(item).join(''):'<p style="color:var(--mu);text-align:center;margin-top:40px">No journeys saved yet.</p>'}</div>`;
   $('hX').onclick=()=>v.classList.add('hide');
   v.querySelectorAll('.hi').forEach(it=>{
@@ -384,7 +375,122 @@ function pushLive(force,over){
   const body=Object.assign({lat:lastLL[0],lng:lastLL[1],spd:S.status==='active'?S.speed:0,hd:S.heading,dist:S.dist,el:elapsed(),st:S.status,ts:n,cpk:kplFor(S.act||cfg.act)},over||{});
   fetch(liveBase()+'/now.json',{method:'PUT',body:JSON.stringify(body),keepalive:true}).catch(()=>{});
   const r=S.route[S.route.length-1];
-  if(r&&String(r)!==lastTrail){lastTrail=String(r);fetch(liveBase()+'/trail.json',{method:'POST',body:JSON.stringify(r)}).catch(()=>{})}
+  if(r&&String(r)!==lastTrail){lastTrail=String(r);fetch(liveBase()+'/trail.json',{method:'POST',body:JSON.stringify(r.slice(0,2))}).catch(()=>{})}
+}
+
+/* ---------- flight debrief: 3D, playback, two aircraft ---------- */
+const nameOf=(j,k)=>j.call||(j.imported?'Pilot 2':(cfg.call||'Aircraft '+(k+1)));
+async function shareFlight(j){
+  const call=j.call||cfg.call||'Pilot';
+  const data=JSON.stringify({ridelog:1,j:Object.assign({},j,{call})});
+  const file=new File([data],'RideLog-flight-'+call.replace(/[^A-Za-z0-9_-]/g,'')+'-'+new Date(j.date).toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json',{type:'application/json'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'RideLog flight'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(data);alert('Flight data copied. Send it to your partner.')}catch{alert('Sharing is not available on this device.')}
+}
+function importFlight(txt){
+  let d;try{d=JSON.parse(txt)}catch{alert('This is not a RideLog flight file.');return}
+  const j=d&&d.ridelog&&d.j;
+  if(!j||!Array.isArray(j.route)||j.route.length<2){alert('This is not a RideLog flight file.');return}
+  const h=LS.get('rl_hist',[]);
+  if(h.some(x=>x.imported&&x.date===j.date&&x.call===j.call)){alert('This flight is already in your history.');return}
+  j.id=Date.now();j.imported=true;j.call=j.call||'Pilot 2';
+  h.unshift(j);if(!LS.set('rl_hist',h)){alert('Storage is full. Clear old journeys.');return}
+  showSummary(j);
+}
+function show3D(js){
+  if(!Array.isArray(js))js=[js];
+  const AC=js.map((j,k)=>{const P=j.route.filter(r=>r.length>=4&&r[2]!=null);return{j,P,T:P.map(r=>j.date/1000+r[3]),name:nameOf(j,k),col:k?'#22d3ee':'#ff6a1a'}});
+  if(AC.some(a=>a.P.length<2)){alert('This flight has no height data.');return}
+  const two=AC.length===2,v=$('d3');v.classList.remove('hide');
+  const all=[];AC.forEach(a=>a.P.forEach(r=>all.push(r)));
+  const lat0=all.reduce((q,r)=>q+r[0],0)/all.length,kx=111320*Math.cos(lat0*Math.PI/180),ky=110540,lng0=AC[0].P[0][1];
+  let aMin=1e9,aMax=-1e9,x1=1e12,x2=-1e12,z1=1e12,z2=-1e12;
+  AC.forEach(a=>{a.Q=a.P.map(r=>({x:(r[1]-lng0)*kx,z:(lat0-r[0])*ky,a:r[2]}));a.Q.forEach(q=>{aMin=Math.min(aMin,q.a);aMax=Math.max(aMax,q.a);x1=Math.min(x1,q.x);x2=Math.max(x2,q.x);z1=Math.min(z1,q.z);z2=Math.max(z2,q.z)})});
+  const xc=(x1+x2)/2,zc=(z1+z2)/2,span=Math.max(x2-x1,z2-z1,300);
+  const tmin=Math.min(...AC.map(a=>a.T[0])),tmax=Math.max(...AC.map(a=>a.T[a.T.length-1])),dur=Math.max(1,tmax-tmin);
+  const at=(a,t)=>{const T=a.T,n=T.length;if(t<T[0]||t>T[n-1])return null;let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}const u=T[hi]>T[lo]?(t-T[lo])/(T[hi]-T[lo]):0,p=a.Q[lo],q=a.Q[hi];return{x:p.x+(q.x-p.x)*u,z:p.z+(q.z-p.z)*u,a:p.a+(q.a-p.a)*u}};
+  const sep=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,p.a-q.a);
+  let best=null;
+  if(two){const s0=Math.max(AC[0].T[0],AC[1].T[0]),s1=Math.min(AC[0].T[AC[0].T.length-1],AC[1].T[AC[1].T.length-1]);
+    for(let t=s0;t<=s1;t+=1){const p=at(AC[0],t),q=at(AC[1],t);if(p&&q){const d=sep(p,q);if(!best||d<best.d)best={d,t}}}}
+  const fm=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
+  v.innerHTML=`<div class="bar"><div class="logo">3D <b>Debrief</b></div><button class="ib" id="dX">✕</button></div><div id="dL" style="padding:0 14px 6px;font-size:12px;font-weight:700">${AC.map(a=>`<span style="color:${two?a.col:'var(--tx)'}">● ${a.name.replace(/</g,'&lt;')}</span>`).join(' &nbsp; ')}${two?(best?`<br>Closest approach: ${fm(best.d)} at T+${fmtT((best.t-tmin)*1000)}`:'<br>These flights do not overlap in time.'):''}</div><canvas id="cv" style="flex:1;width:100%;min-height:0;touch-action:none"></canvas><div class="panel" style="margin:8px 10px calc(env(safe-area-inset-bottom,0px) + 10px);padding:12px"><div id="dR" style="text-align:center;font-weight:700;font-variant-numeric:tabular-nums;font-size:13px;line-height:1.5"></div><input id="dS" type="range" min="0" max="${Math.ceil(dur)}" value="0" style="margin:8px 0;padding:0;background:none;border:0"><div class="btns"><button class="btn sec" id="dP" style="font-size:13px">▶ PLAY</button><button class="btn sec" id="dSp" style="font-size:13px">SPEED ×10</button><button class="btn sec" id="dH" style="font-size:13px">HEIGHT ×3</button></div><div class="btns" style="margin-top:8px"><button class="btn sec" id="dV" style="font-size:13px">RESET VIEW</button>${two?'<button class="btn sec" id="dC" style="font-size:13px">CLOSEST</button>':'<button class="btn sec" id="dA" style="font-size:13px">+ 2ND AIRCRAFT</button>'}</div><div class="lbl" style="text-align:center;margin-top:8px">Drag to rotate and tilt · Pinch to zoom</div></div>`;
+  const cv=$('cv'),g=cv.getContext('2d'),EX=[1,3,5,10],SP=[1,5,10,30];
+  let yaw=-.6,pitch=.6,zoom=1,ex=3,spd=10,cur=0,tt=tmin,playing=false,last=0;
+  function draw(){
+    const d=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+    if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+    const tx=getComputedStyle(document.documentElement).getPropertyValue('--tx').trim()||'#fff';
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+    const hv=(aMax-aMin)*ex,f=zoom*.42*Math.min(w,h)/Math.max(span,hv,50),hm=hv/2;
+    const pr=(x,y,z)=>{const X=x*cy-z*sy,Z=x*sy+z*cy;return[w/2+X*f,h/2-(y*cp-Z*sp)*f]};
+    const T3=q=>pr(q.x-xc,(q.a-aMin)*ex-hm,q.z-zc),G3=q=>pr(q.x-xc,-hm,q.z-zc);
+    const raw=span/5,mag=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,5,10].map(m=>m*mag).find(m=>m>=raw)||mag*10,half=Math.ceil(span*.6/step)*step;
+    g.lineWidth=1;g.strokeStyle='rgba(140,150,170,.28)';g.beginPath();
+    for(let k=-half;k<=half;k+=step){let a=pr(k,-hm,-half),b=pr(k,-hm,half);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);a=pr(-half,-hm,k);b=pr(half,-hm,k);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])}
+    g.stroke();g.fillStyle=tx;g.font='bold 13px system-ui';g.textAlign='center';
+    let n=pr(0,-hm,-half);g.fillText('N',n[0],n[1]-6);n=pr(half,-hm,0);g.fillText('E',n[0]+10,n[1]);
+    AC.forEach(a=>{
+      const Q=a.Q,len=Q.length,st=Math.max(1,Math.floor(len/600)),ids=[];
+      for(let i=0;i<len;i+=st)ids.push(i);if(ids[ids.length-1]!==len-1)ids.push(len-1);
+      g.strokeStyle='rgba(150,160,180,.45)';g.lineWidth=2;g.beginPath();ids.forEach((i,m)=>{const s2=G3(Q[i]);m?g.lineTo(s2[0],s2[1]):g.moveTo(s2[0],s2[1])});g.stroke();
+      g.strokeStyle='rgba(150,160,180,.2)';g.lineWidth=1;g.beginPath();const sk=Math.max(1,Math.floor(ids.length/30));
+      for(let m=0;m<ids.length;m+=sk){const p1=T3(Q[ids[m]]),p2=G3(Q[ids[m]]);g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1])}g.stroke();
+      g.lineWidth=3.5;g.lineCap='round';
+      for(let m=1;m<ids.length;m++){const q0=Q[ids[m-1]],q1=Q[ids[m]],p1=T3(q0),p2=T3(q1),t=aMax>aMin?(q1.a-aMin)/(aMax-aMin):.5;
+        g.globalAlpha=a.T[ids[m]]<=tt?1:.22;g.strokeStyle=two?a.col:`hsl(${220-220*t},90%,55%)`;g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.stroke()}
+      g.globalAlpha=1;
+    });
+    const ps=AC.map(a=>at(a,tt));
+    ps.forEach((p,k)=>{if(!p)return;const m=T3(p),mg=G3(p);g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(m[0],m[1]);g.lineTo(mg[0],mg[1]);g.stroke();
+      g.fillStyle='#fff';g.beginPath();g.arc(m[0],m[1],8,0,7);g.fill();g.fillStyle=AC[k].col;g.beginPath();g.arc(m[0],m[1],5,0,7);g.fill();
+      if(two){g.fillStyle=tx;g.font='bold 12px system-ui';g.textAlign='left';g.fillText(AC[k].name,m[0]+12,m[1]-8)}});
+    if(two&&ps[0]&&ps[1]){const a=T3(ps[0]),b=T3(ps[1]);g.setLineDash([5,5]);g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([])}
+    if(!two){const lg=g.createLinearGradient(0,16,0,96);lg.addColorStop(0,'hsl(0,90%,55%)');lg.addColorStop(1,'hsl(220,90%,55%)');
+      g.fillStyle=lg;g.fillRect(14,16,10,80);g.fillStyle=tx;g.font='12px system-ui';g.textAlign='left';g.fillText(ftOf(aMax)+' ft',30,26);g.fillText(ftOf(aMin)+' ft',30,96)}
+  }
+  function readout(){
+    const ps=AC.map(a=>at(a,tt));
+    const lines=AC.map((a,k)=>{const p=ps[k];if(!p)return `${a.name}: not airborne`;
+      const q=at(a,tt-3),r=at(a,tt+3),u=q||p,x=q?p:(r||p),sp=Math.round(Math.hypot(x.x-u.x,x.z-u.z)/3*3.6);
+      return `${two?a.name+': ':''}${ftOf(p.a)} ft · ${sp} km/h`});
+    let extra='';if(two&&ps[0]&&ps[1])extra=`<br>Separation ${fm(sep(ps[0],ps[1]))} · vertical ${ftOf(Math.abs(ps[0].a-ps[1].a))} ft`;
+    $('dR').innerHTML=`T+${fmtT((tt-tmin)*1000)}<br>${lines.join('<br>')}${extra}`;
+  }
+  function upd(){tt=tmin+cur;readout();draw()}
+  function loop(ts){if(!playing)return;cur+=(ts-last)/1000*spd;last=ts;if(cur>=dur){cur=dur;playing=false;$('dP').textContent='▶ PLAY'}$('dS').value=cur;upd();if(playing)requestAnimationFrame(loop)}
+  $('dP').onclick=()=>{if(playing){playing=false;$('dP').textContent='▶ PLAY';return}if(cur>=dur)cur=0;playing=true;$('dP').textContent='⏸ PAUSE';last=performance.now();requestAnimationFrame(loop)};
+  $('dSp').onclick=()=>{spd=SP[(SP.indexOf(spd)+1)%SP.length];$('dSp').textContent='SPEED ×'+spd};
+  $('dS').oninput=e=>{cur=+e.target.value;upd()};
+  $('dH').onclick=()=>{ex=EX[(EX.indexOf(ex)+1)%EX.length];$('dH').textContent='HEIGHT ×'+ex;draw()};
+  $('dV').onclick=()=>{yaw=-.6;pitch=.6;zoom=1;draw()};
+  $('dX').onclick=()=>{playing=false;v.classList.add('hide')};
+  if($('dC'))$('dC').onclick=()=>{if(!best){alert('These flights do not overlap in time.');return}playing=false;$('dP').textContent='▶ PLAY';cur=best.t-tmin;$('dS').value=cur;upd()};
+  if($('dA'))$('dA').onclick=()=>{
+    playing=false;
+    const h=LS.get('rl_hist',[]).filter(x=>x.act==='fly'&&x.id!==js[0].id&&x.route.some(r=>r.length>=4));
+    const s0=AC[0].T[0],s1=AC[0].T[AC[0].T.length-1];
+    const rows=h.map(x=>{const pr=x.route.filter(r=>r.length>=4),a0=x.date/1000+pr[0][3],a1=x.date/1000+pr[pr.length-1][3];return{x,ov:Math.min(s1,a1)-Math.max(s0,a0)}}).sort((a,b)=>b.ov-a.ov);
+    const m=$('modal');
+    m.innerHTML=`<div class="modal panel"><h3>Add 2nd aircraft</h3><p>${rows.length?'Pick the flight to show together. Flights that overlap in time work best.':'No other flights saved. Import your partner flight file first with the 📥 button.'}</p>${rows.map(r=>`<div class="tr" style="white-space:normal" data-id="${r.x.id}">${nameOf(r.x,1).replace(/</g,'&lt;')} · ${fmtD(r.x.date)}<br><small>${r.ov>0?'Overlap '+fmtT(r.ov*1000):'No time overlap'}</small></div>`).join('')}<button class="btn sec" id="cX" style="width:100%;margin-top:10px">CANCEL</button></div>`;
+    m.classList.remove('hide');
+    $('cX').onclick=()=>m.classList.add('hide');
+    m.querySelectorAll('.tr').forEach(e=>e.onclick=()=>{const o=rows.find(r=>r.x.id==e.dataset.id).x;m.classList.add('hide');show3D([js[0],o])});
+  };
+  const ptrs=new Map();let pd=0;
+  const dist2=()=>{const q=[...ptrs.values()];return Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1])};
+  cv.onpointerdown=e=>{try{cv.setPointerCapture(e.pointerId)}catch{}ptrs.set(e.pointerId,[e.clientX,e.clientY]);if(ptrs.size===2)pd=dist2()};
+  cv.onpointermove=e=>{
+    const o=ptrs.get(e.pointerId);if(!o)return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+    if(ptrs.size===1){yaw+=(e.clientX-o[0])*.008;pitch=Math.max(0,Math.min(1.5,pitch+(e.clientY-o[1])*.008))}
+    else if(ptrs.size===2){const d=dist2();if(pd>0)zoom=Math.max(.3,Math.min(25,zoom*d/pd));pd=d}
+    draw();
+  };
+  cv.onpointerup=cv.onpointercancel=e=>{ptrs.delete(e.pointerId);pd=0};
+  cv.onwheel=e=>{e.preventDefault();zoom=Math.max(.3,Math.min(25,zoom*(e.deltaY<0?1.1:.9)));draw()};
+  if(window.ResizeObserver)new ResizeObserver(draw).observe(cv);
+  readout();requestAnimationFrame(draw);
 }
 
 /* ---------- GPX import ---------- */
@@ -392,29 +498,32 @@ function parseGpx(txt){
   const x=new DOMParser().parseFromString(txt,'application/xml');
   if(x.querySelector('parsererror'))throw new Error('bad xml');
   let n=[...x.getElementsByTagName('trkpt')];if(n.length<2)n=[...x.getElementsByTagName('rtept')];
-  return n.map(e=>({ll:[+e.getAttribute('lat'),+e.getAttribute('lon')],t:Date.parse((e.getElementsByTagName('time')[0]||{}).textContent||'')})).filter(p=>isFinite(p.ll[0])&&isFinite(p.ll[1]));
+  return n.map(e=>({ll:[+e.getAttribute('lat'),+e.getAttribute('lon')],t:Date.parse((e.getElementsByTagName('time')[0]||{}).textContent||''),alt:(()=>{const q=e.getElementsByTagName('ele')[0];return q&&isFinite(+q.textContent)?+q.textContent:null})()})).filter(p=>isFinite(p.ll[0])&&isFinite(p.ll[1]));
 }
 function gpxToJourney(pts){
   const timed=pts.every(p=>isFinite(p.t));
-  let last=pts[0],dist=0,max=0,route=[pts[0].ll],ref=pts[0];
+  const fl=cfg.act==='fly',rp=p=>fl&&p.alt!=null?[p.ll[0],p.ll[1],p.alt,Math.round((p.t-pts[0].t)/1000)||0]:p.ll;
+  let last=pts[0],dist=0,max=0,route=[rp(pts[0])],ref=pts[0];
   for(let i=1;i<pts.length;i++){
     const p=pts[i];
     if(timed&&p.t-ref.t>=5000){const v=hav(ref.ll,p.ll)/((p.t-ref.t)/1000);if(v<70)max=Math.max(max,v*3.6);ref=p}
     const d=hav(last.ll,p.ll);
-    if(timed){const dt=(p.t-last.t)/1000;if(dt<=0||d/dt>70)continue}
+    if(timed){const dt=(p.t-last.t)/1000;if(dt<=0||d/dt>(fl?700:70))continue}
     if(d<4)continue;
-    dist+=d;last=p;route.push(p.ll);
+    dist+=d;last=p;route.push(rp(p));
   }
   if(route.length>4000){const k=Math.ceil(route.length/4000);route=route.filter((_,i)=>i%k===0||i===route.length-1)}
-  route=route.map(r=>[+r[0].toFixed(6),+r[1].toFixed(6)]);
+  route=route.map(r=>r.length>2?[+r[0].toFixed(6),+r[1].toFixed(6),Math.round(r[2]*10)/10,r[3]]:[+r[0].toFixed(6),+r[1].toFixed(6)]);
+  const al=route.filter(r=>r.length>2).map(r=>r[2]);
   const t0=timed?pts[0].t:Date.now(),t1=timed?pts[pts.length-1].t:Date.now(),dur=timed?t1-t0:0;
-  return{id:Date.now(),date:t0,endTs:t1,dist,dur,avg:dur>0?dist/1000/(dur/3.6e6):0,max,act:cfg.act,cal:calOf(dist,cfg.act,cfg.weight),kpl:kplFor(cfg.act),price:cfg.price,cur:cfg.cur,route,startName:route[0].join(', '),endName:route[route.length-1].join(', '),imported:true,untimed:!timed};
+  return{id:Date.now(),date:t0,endTs:t1,dist,dur,avg:dur>0?dist/1000/(dur/3.6e6):0,max,act:cfg.act,cal:calOf(dist,cfg.act,cfg.weight),kpl:kplFor(cfg.act),price:cfg.price,cur:cfg.cur,route,startName:route[0].slice(0,2).join(', '),endName:route[route.length-1].slice(0,2).join(', '),maxAlt:al.length?Math.max(...al):null,minAlt:al.length?Math.min(...al):null,imported:true,untimed:!timed};
 }
 $('bImp').onclick=()=>$('gpxIn').click();
 $('gpxIn').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{
-    const pts=parseGpx(await f.text());
+    const txt=await f.text();if(txt.trim().startsWith('{')){importFlight(txt);return}
+    const pts=parseGpx(txt);
     if(pts.length<2)throw new Error('few points');
     const j=gpxToJourney(pts);
     const h=LS.get('rl_hist',[]);h.unshift(j);if(!LS.set('rl_hist',h))alert('Storage is full. Clear old journeys.');
@@ -429,8 +538,8 @@ $('gpxIn').onchange=async e=>{
 const M={a:new Audio(),list:[],i:0};
 M.a.setAttribute('playsinline','');
 M.a.onended=()=>mPlay(M.i+1);
-M.a.onplay=()=>{if(keep)keep.pause();mMS();mUI()};
-M.a.onpause=()=>{if(S.status==='active')keepAlive(true);mUI()};
+M.a.onplay=()=>{mMS();mUI()};
+M.a.onpause=()=>{mUI()};
 function mMS(){
   if(!('mediaSession' in navigator)||!M.list[M.i])return;
   navigator.mediaSession.metadata=new MediaMetadata({title:M.list[M.i].n,artist:'RideLog'});
@@ -481,7 +590,7 @@ function showSetup(need){
   $('wL').onclick=()=>m.classList.add('hide');
   $('wS').onclick=()=>{cfg.weight=Math.max(0,parseFloat($('wW').value)||0);cfg.kplBike=Math.max(1,parseFloat($('wB').value)||30);cfg.kplCar=Math.max(1,parseFloat($('wC').value)||12);cfg.price=Math.max(0,parseFloat($('wP').value)||0);cfg.setup=true;LS.set('rl_cfg',cfg);m.classList.add('hide');render()};
 }
-$('acts').innerHTML=[['walk','🚶','Walk'],['run','🏃','Run'],['bike','🏍','Bike'],['car','🚗','Car']].map(a=>`<button class="act" data-a="${a[0]}">${a[1]} ${a[2]}</button>`).join('');
+$('acts').innerHTML=[['walk','🚶','Walk'],['run','🏃','Run'],['bike','🏍','Bike'],['car','🚗','Car'],['fly','✈️','Fly']].map(a=>`<button class="act" data-a="${a[0]}">${a[1]} ${a[2]}</button>`).join('');
 document.querySelectorAll('.act').forEach(b=>b.onclick=()=>{cfg.act=b.dataset.a;LS.set('rl_cfg',cfg);render()});
 let errShown=false;
 window.addEventListener('error',e=>{if(!errShown){errShown=true;alert('RideLog error: '+(e.message||'unknown'))}});
