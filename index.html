@@ -383,7 +383,9 @@ const nameOf=(j,k)=>j.call||(j.imported?'Pilot 2':(cfg.call||'Aircraft '+(k+1)))
 async function shareFlight(j){
   const call=j.call||cfg.call||'Pilot';
   const data=JSON.stringify({ridelog:1,j:Object.assign({},j,{call})});
-  const file=new File([data],'RideLog-flight-'+call.replace(/[^A-Za-z0-9_-]/g,'')+'-'+new Date(j.date).toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json',{type:'application/json'});
+  const fname='RideLog-flight-'+call.replace(/[^A-Za-z0-9_-]/g,'')+'-'+new Date(j.date).toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json';
+  if(NATIVE){try{const P=Capacitor.Plugins,w=await P.Filesystem.writeFile({path:fname,data,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:'RideLog flight',files:[w.uri]});return}catch(e){if(e&&/cancel/i.test(e.message||''))return}}
+  const file=new File([data],fname,{type:'application/json'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'RideLog flight'});return}}catch(e){if(e&&e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(data);alert('Flight data copied. Send it to your partner.')}catch{alert('Sharing is not available on this device.')}
 }
