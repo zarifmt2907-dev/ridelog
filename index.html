@@ -386,14 +386,33 @@ function pushLive(force,over){
 
 /* ---------- flight debrief: 3D, playback, two aircraft ---------- */
 const nameOf=(j,k)=>j.call||(j.imported?'Pilot 2':(cfg.call||'Aircraft '+(k+1)));
-async function shareFlight(j){
+async function sendFile(fname,data,mime,title){
+  if(NATIVE){try{const P=Capacitor.Plugins,w=await P.Filesystem.writeFile({path:fname,data,directory:'CACHE',encoding:'utf8'});await P.Share.share({title,files:[w.uri]});return}catch(e){if(e&&/cancel/i.test(e.message||''))return}}
+  const file=new File([data],fname,{type:mime});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title});return}}catch(e){if(e&&e.name==='AbortError')return}
+  if(!NATIVE){try{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname;document.body.appendChild(a);a.click();a.remove();return}catch{}}
+  try{await navigator.clipboard.writeText(data);alert('Data copied. Paste it into a message or file.')}catch{alert('Sharing is not available on this device.')}
+}
+const stamp=j=>new Date(j.date).toISOString().slice(0,16).replace(/[-:T]/g,'');
+function sendJson(j){
   const call=j.call||cfg.call||'Pilot';
-  const data=JSON.stringify({ridelog:1,j:Object.assign({},j,{call})});
-  const fname='RideLog-flight-'+call.replace(/[^A-Za-z0-9_-]/g,'')+'-'+new Date(j.date).toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json';
-  if(NATIVE){try{const P=Capacitor.Plugins,w=await P.Filesystem.writeFile({path:fname,data,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:'RideLog flight',files:[w.uri]});return}catch(e){if(e&&/cancel/i.test(e.message||''))return}}
-  const file=new File([data],fname,{type:'application/json'});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'RideLog flight'});return}}catch(e){if(e&&e.name==='AbortError')return}
-  try{await navigator.clipboard.writeText(data);alert('Flight data copied. Send it to your partner.')}catch{alert('Sharing is not available on this device.')}
+  return sendFile('RideLog-flight-'+call.replace(/[^A-Za-z0-9_-]/g,'')+'-'+stamp(j)+'.json',JSON.stringify({ridelog:1,j:Object.assign({},j,{call})}),'application/json','RideLog journey');
+}
+function gpxOf(j){
+  const r=j.route,n=r.length,cd=[0];
+  for(let i=1;i<n;i++)cd.push(cd[i-1]+hav(r[i-1],r[i]));
+  const tot=cd[n-1]||1,t0=j.date,t1=j.endTs||(j.date+j.dur);
+  const pts=r.map((q,i)=>{const t=q.length>=4?j.date+q[3]*1000:t0+(t1-t0)*cd[i]/tot;return `<trkpt lat="${q[0]}" lon="${q[1]}">${q.length>2&&q[2]!=null?`<ele>${q[2]}</ele>`:''}<time>${new Date(t).toISOString()}</time></trkpt>`}).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="RideLog" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>RideLog ${j.act||'bike'} ${new Date(j.date).toISOString().slice(0,16).replace('T',' ')}</name><type>${j.act||'bike'}</type><trkseg>\n${pts}\n</trkseg></trk></gpx>`;
+}
+function sendGpx(j){return sendFile('RideLog-'+(j.act||'bike')+'-'+stamp(j)+'.gpx',gpxOf(j),'application/gpx+xml','RideLog GPX track')}
+function shareFlight(j){
+  const m=$('modal');
+  m.innerHTML=`<div class="modal panel"><h3>Share journey</h3><p>Choose the file type.</p><button class="btn" id="shJ" style="width:100%;margin-bottom:8px">RIDELOG FILE (.json)</button><div class="lbl" style="margin:0 0 12px">Keeps everything. Opens in RideLog, with the 3D debrief for flights.</div><button class="btn sec" id="shG" style="width:100%;margin-bottom:8px">GPX FILE (.gpx)</button><div class="lbl" style="margin:0 0 12px">Opens in Google Earth, Strava, GPX viewers and other apps.</div><button class="btn sec" id="shX" style="width:100%">CANCEL</button></div>`;
+  m.classList.remove('hide');
+  $('shX').onclick=()=>m.classList.add('hide');
+  $('shJ').onclick=()=>{m.classList.add('hide');sendJson(j)};
+  $('shG').onclick=()=>{m.classList.add('hide');sendGpx(j)};
 }
 function importFlight(txt){
   let d;try{d=JSON.parse(txt)}catch{alert('This is not a RideLog flight file.');return}
