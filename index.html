@@ -340,7 +340,7 @@ function showSummary(j,fromHist){
   <div class="lbl">${ICON[j.act||'bike']} ${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
   <div id="sLoc" data-id="${j.id}">${locHtml(j)}</div>
   <div class="grid">${fly?st('Distance',(j.dist/1852).toFixed(1),'nm'):st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${fly?st('Avg speed',(j.avg/1.852).toFixed(0),'kt')+st('Max speed',(j.max/1.852).toFixed(0),'kt'):st('Avg speed',j.avg.toFixed(1),'km/h')+st('Max speed',j.max.toFixed(0),'km/h')}${fly?st('Max height',ftOf(j.maxAlt),'ft')+st('Min height',ftOf(j.minAlt),'ft'):ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
-  <div class="btns">${fly?'<button class="btn sec" id="s3d" style="font-size:13px">3D DEBRIEF</button><button class="btn sec" id="sShare" style="font-size:13px">SHARE</button>':''}<button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
+  <div class="btns">${fly?'<button class="btn sec" id="s3d" style="font-size:13px">3D DEBRIEF</button>':''}<button class="btn sec" id="sShare" style="font-size:13px">SHARE</button><button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
   $('sClose').onclick=()=>{v.classList.add('hide');if(maps.s){maps.s.remove();maps.s=null}if(fromHist)showHist()};
   if($('s3d'))$('s3d').onclick=()=>show3D([j]);
   if($('sShare'))$('sShare').onclick=()=>shareFlight(j);
