@@ -56,7 +56,12 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
 .acts{display:flex;gap:6px;margin:12px 0 0}.act{flex:1;padding:10px 2px;border-radius:12px;border:0;background:var(--bd);color:var(--tx);font-size:12px;font-weight:700;cursor:pointer}.act.on{background:var(--ac);color:#fff}
 .sw{position:relative;margin-bottom:10px;overflow:hidden;border-radius:22px}.sw .del{position:absolute;right:0;top:0;bottom:0;width:100px;background:var(--er);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sw .hi{position:relative;margin:0;background:var(--bg);backdrop-filter:none;border:1px solid var(--bd);touch-action:pan-y;user-select:none}
-#d3{position:absolute;inset:0;z-index:960;background:var(--bg);display:flex;flex-direction:column}
+#d3,[data-theme=light] #d3{--bg:#0a1322;--panel:rgba(16,27,46,.94);--tx:#e8f0ff;--mu:#8aa0c0;--bd:rgba(120,160,220,.16);--ac:#38a3ff}
+#d3{position:absolute;inset:0;z-index:960;background:var(--bg);color:var(--tx);display:flex;flex-direction:column}
+#d3.full #dPane,#d3.full #dTabs{display:none}
+#modal{z-index:1000}
+.tabs{display:flex;gap:6px;padding:0 10px 8px}.tabs button{flex:1;border:0;border-radius:14px;padding:10px 2px;background:var(--panel);color:var(--mu);font-weight:700;font-size:13px;cursor:pointer}.tabs button.on{background:linear-gradient(90deg,#38a3ff,#63c4ff);color:#04101f}
+.vb{width:40px;height:40px;border-radius:50%;border:1px solid var(--bd);background:var(--panel);color:var(--tx);font-weight:800;font-size:14px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -79,10 +84,10 @@ input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);back
   <div class="lbl" id="tl" style="text-align:center">Elapsed time</div>
   <div id="timer">00:00:00</div>
   <div class="grid">
-    <div class="st"><div class="lbl">Distance</div><div class="v" id="vDist">0.00</div><div class="u">km</div></div>
-    <div class="st"><div class="lbl">Speed</div><div class="v" id="vSpd">0</div><div class="u">km/h</div></div>
+    <div class="st"><div class="lbl">Distance</div><div class="v" id="vDist">0.00</div><div class="u" id="uDist">km</div></div>
+    <div class="st"><div class="lbl">Speed</div><div class="v" id="vSpd">0</div><div class="u" id="uSpd">km/h</div></div>
     <div class="st"><div class="lbl" id="lF">Fuel</div><div class="v" id="vFuel">0.00</div><div class="u" id="uF">litres</div></div>
-    <div class="st"><div class="lbl">Avg speed</div><div class="v" id="vAvg">0.0</div><div class="u">km/h</div></div>
+    <div class="st"><div class="lbl">Avg speed</div><div class="v" id="vAvg">0.0</div><div class="u" id="uAvg">km/h</div></div>
     <div class="st" style="grid-column:span 2"><div class="lbl" id="lC">Fuel cost</div><div class="v" id="vCost">0.00</div><div class="u" id="vCur"></div></div>
   </div>
   <div class="acts" id="acts" style="margin:0 0 10px"></div>
@@ -268,9 +273,10 @@ function render(){
   const e=elapsed(),km=S.dist/1000;
   $('timer').textContent=fmtT(e);
   $('timer').style.color=S.status==='paused'?'var(--wn)':'';
-  $('vDist').textContent=km.toFixed(2);
-  $('vSpd').textContent=Math.round(S.status==='active'?S.speed:0);
-  $('vAvg').textContent=(e>0?km/(e/3.6e6):0).toFixed(1);
+  const fl=A==='fly',sp0=S.status==='active'?S.speed:0,av0=e>0?km/(e/3.6e6):0;
+  $('vDist').textContent=fl?(S.dist/1852).toFixed(2):km.toFixed(2);$('uDist').textContent=fl?'nm':'km';
+  $('vSpd').textContent=Math.round(fl?sp0/1.852:sp0);$('uSpd').textContent=fl?'kt':'km/h';
+  $('vAvg').textContent=(fl?av0/1.852:av0).toFixed(1);$('uAvg').textContent=fl?'kt':'km/h';
   if(A==='fly'){$('lF').textContent='Height';$('vFuel').textContent=ftOf(S.alt);$('uF').textContent='ft';$('lC').textContent='Max height';$('vCost').textContent=ftOf(S.maxAlt);$('vCur').textContent='ft'}
   else if(ride){const f=fuelOf(S.dist,kplFor(A));$('lF').textContent='Fuel';$('vFuel').textContent=f.toFixed(2);$('uF').textContent='litres';
     $('lC').textContent='Fuel cost';$('vCost').textContent=(f*cfg.price).toFixed(2);$('vCur').textContent=cfg.cur}
@@ -333,7 +339,7 @@ function showSummary(j,fromHist){
   v.innerHTML=`<div id="smap"></div><div class="sbody">
   <div class="lbl">${ICON[j.act||'bike']} ${fmtD(j.date)} → ${fmtD(j.endTs)}</div>
   <div id="sLoc" data-id="${j.id}">${locHtml(j)}</div>
-  <div class="grid">${st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${st('Avg speed',j.avg.toFixed(1),'km/h')}${st('Max speed',j.max.toFixed(0),'km/h')}${fly?st('Max height',ftOf(j.maxAlt),'ft')+st('Min height',ftOf(j.minAlt),'ft'):ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
+  <div class="grid">${fly?st('Distance',(j.dist/1852).toFixed(1),'nm'):st('Distance',(j.dist/1000).toFixed(2),'km')}${st('Duration',fmtT(j.dur),'h:m:s')}${fly?st('Avg speed',(j.avg/1.852).toFixed(0),'kt')+st('Max speed',(j.max/1.852).toFixed(0),'kt'):st('Avg speed',j.avg.toFixed(1),'km/h')+st('Max speed',j.max.toFixed(0),'km/h')}${fly?st('Max height',ftOf(j.maxAlt),'ft')+st('Min height',ftOf(j.minAlt),'ft'):ride?st('Fuel',f.toFixed(2),'litres')+st('Fuel cost',(f*j.price).toFixed(2),j.cur):st('Calories',Math.round(j.cal||0),'kcal')+st('Pace',paceOf(j.dist,j.dur),'min/km')}</div>
   <div class="btns">${fly?'<button class="btn sec" id="s3d" style="font-size:13px">3D DEBRIEF</button><button class="btn sec" id="sShare" style="font-size:13px">SHARE</button>':''}<button class="btn" id="sClose">${fromHist?'BACK':'DONE'}</button></div></div>`;
   $('sClose').onclick=()=>{v.classList.add('hide');if(maps.s){maps.s.remove();maps.s=null}if(fromHist)showHist()};
   if($('s3d'))$('s3d').onclick=()=>show3D([j]);
@@ -401,22 +407,62 @@ function importFlight(txt){
 }
 function show3D(js){
   if(!Array.isArray(js))js=[js];
-  const AC=js.map((j,k)=>{const P=j.route.filter(r=>r.length>=4&&r[2]!=null);return{j,P,T:P.map(r=>j.date/1000+r[3]),name:nameOf(j,k),col:k?'#22d3ee':'#ff6a1a'}});
+  const FT=3.28084,KT=1.94384,fmtF=n=>Math.round(n).toLocaleString();
+  const AC=js.map((j,k)=>{const P=j.route.filter(r=>r.length>=4&&r[2]!=null);return{j,P,T:P.map(r=>j.date/1000+r[3]),name:nameOf(j,k),col:k?'#22d3ee':'#ff8a3d',rgb:k?'34,211,238':'255,138,61'}});
   if(AC.some(a=>a.P.length<2)){alert('This flight has no height data.');return}
-  const two=AC.length===2,v=$('d3');v.classList.remove('hide');
+  const two=AC.length===2,v=$('d3');v.classList.remove('hide','full');
   const all=[];AC.forEach(a=>a.P.forEach(r=>all.push(r)));
   const lat0=all.reduce((q,r)=>q+r[0],0)/all.length,kx=111320*Math.cos(lat0*Math.PI/180),ky=110540,lng0=AC[0].P[0][1];
   let aMin=1e9,aMax=-1e9,x1=1e12,x2=-1e12,z1=1e12,z2=-1e12;
-  AC.forEach(a=>{a.Q=a.P.map(r=>({x:(r[1]-lng0)*kx,z:(lat0-r[0])*ky,a:r[2]}));a.Q.forEach(q=>{aMin=Math.min(aMin,q.a);aMax=Math.max(aMax,q.a);x1=Math.min(x1,q.x);x2=Math.max(x2,q.x);z1=Math.min(z1,q.z);z2=Math.max(z2,q.z)})});
+  AC.forEach(a=>{a.Q=a.P.map(r=>({x:(r[1]-lng0)*kx,z:(lat0-r[0])*ky,a:r[2]}));a.cd=[0];
+    a.Q.forEach((q,i)=>{if(i)a.cd.push(a.cd[i-1]+Math.hypot(q.x-a.Q[i-1].x,q.z-a.Q[i-1].z));aMin=Math.min(aMin,q.a);aMax=Math.max(aMax,q.a);x1=Math.min(x1,q.x);x2=Math.max(x2,q.x);z1=Math.min(z1,q.z);z2=Math.max(z2,q.z)})});
   const xc=(x1+x2)/2,zc=(z1+z2)/2,span=Math.max(x2-x1,z2-z1,300);
   const tmin=Math.min(...AC.map(a=>a.T[0])),tmax=Math.max(...AC.map(a=>a.T[a.T.length-1])),dur=Math.max(1,tmax-tmin);
-  const at=(a,t)=>{const T=a.T,n=T.length;if(t<T[0]||t>T[n-1])return null;let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}const u=T[hi]>T[lo]?(t-T[lo])/(T[hi]-T[lo]):0,p=a.Q[lo],q=a.Q[hi];return{x:p.x+(q.x-p.x)*u,z:p.z+(q.z-p.z)*u,a:p.a+(q.a-p.a)*u}};
-  const sep=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,p.a-q.a);
+  const at=(a,t)=>{const T=a.T,n=T.length;if(t<T[0]||t>T[n-1])return null;let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}const u=T[hi]>T[lo]?(t-T[lo])/(T[hi]-T[lo]):0,p=a.Q[lo],q=a.Q[hi];return{x:p.x+(q.x-p.x)*u,z:p.z+(q.z-p.z)*u,a:p.a+(q.a-p.a)*u,d:a.cd[lo]+(a.cd[hi]-a.cd[lo])*u}};
+  const sep=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z,p.a-q.a),fm=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
   let best=null;
   if(two){const s0=Math.max(AC[0].T[0],AC[1].T[0]),s1=Math.min(AC[0].T[AC[0].T.length-1],AC[1].T[AC[1].T.length-1]);
     for(let t=s0;t<=s1;t+=1){const p=at(AC[0],t),q=at(AC[1],t);if(p&&q){const d=sep(p,q);if(!best||d<best.d)best={d,t}}}}
-  const fm=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km';
-  v.innerHTML=`<div class="bar"><div class="logo">3D <b>Debrief</b></div><button class="ib" id="dX">✕</button></div><div id="dL" style="padding:0 14px 6px;font-size:12px;font-weight:700">${AC.map(a=>`<span style="color:${two?a.col:'var(--tx)'}">● ${a.name.replace(/</g,'&lt;')}</span>`).join(' &nbsp; ')}${two?(best?`<br>Closest approach: ${fm(best.d)} at T+${fmtT((best.t-tmin)*1000)}`:'<br>These flights do not overlap in time.'):''}</div><div style="position:relative;flex:1;min-height:0"><canvas id="cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas><div id="dHud" class="panel" style="position:absolute;top:6px;right:10px;padding:6px 8px;border-radius:12px;font:600 11px/1.45 ui-monospace,Menlo,monospace;pointer-events:none;max-width:75%"></div><div style="position:absolute;left:8px;bottom:4px;font-size:9px;color:var(--mu);pointer-events:none">© OpenStreetMap</div></div><div class="panel" style="margin:8px 10px calc(env(safe-area-inset-bottom,0px) + 10px);padding:12px"><div id="dR" style="text-align:center;font-weight:700;font-variant-numeric:tabular-nums;font-size:13px;line-height:1.5"></div><input id="dS" type="range" min="0" max="${Math.ceil(dur)}" value="0" style="margin:8px 0;padding:0;background:none;border:0"><div class="btns"><button class="btn sec" id="dP" style="font-size:13px">▶ PLAY</button><button class="btn sec" id="dSp" style="font-size:13px">SPEED ×10</button><button class="btn sec" id="dH" style="font-size:13px">HEIGHT ×3</button></div><div class="btns" style="margin-top:8px"><button class="btn sec" id="dV" style="font-size:13px">RESET VIEW</button><button class="btn sec" id="dM" style="font-size:13px">MAP ON</button>${two?'<button class="btn sec" id="dC" style="font-size:13px">CLOSEST</button>':'<button class="btn sec" id="dA" style="font-size:13px">+ 2ND AIRCRAFT</button>'}</div><div class="lbl" style="text-align:center;margin-top:8px">Drag to rotate and tilt · Pinch to zoom</div></div>`;
+  // altitude colour ramp (blue -> cyan -> yellow -> orange), bands adapt to the flight
+  const rng=Math.max((aMax-aMin)*FT,1),step=[100,200,250,500,1000,2000,2500,5000,10000,20000].find(q=>q>=rng/4)||20000,base=Math.floor(aMin*FT/step)*step;
+  const STOPS=[[47,139,255],[34,211,238],[250,204,21],[251,146,60]];
+  const ramp=m=>{const u=Math.max(0,Math.min(1,(m*FT-base)/(4*step)))*3,i=Math.min(2,Math.floor(u)),f=u-i,a=STOPS[i],b=STOPS[i+1];return[0,1,2].map(k=>Math.round(a[k]+(b[k]-a[k])*f))};
+  const rgba=(m,al)=>{const c=ramp(m);return `rgba(${c[0]},${c[1]},${c[2]},${al})`};
+  // series for the profile chart and the statistics
+  AC.forEach(a=>{a.S=[];for(let i=0;i<=200;i++){const t=tmin+dur*i/200,p=at(a,t);if(!p)continue;const q=at(a,t-3),r=at(a,t+3),u=q||p,x=r||p,dt=(r?t+3:t)-(q?t-3:t);a.S.push({t:t-tmin,alt:p.a*FT,kt:dt>0?Math.hypot(x.x-u.x,x.z-u.z)/dt*KT:0,nm:p.d/1852})}});
+  // flight events: takeoff, biggest climb, max altitude, biggest loss, low point, landing
+  function events(a){
+    const n=a.Q.length,t0=a.T[0],t1=a.T[n-1],ev=[],E=(k,t,col,val)=>{const p=at(a,t);if(p)ev.push({k,t,p,col,val})};
+    let im=0;a.Q.forEach((q,i)=>{if(q.a>a.Q[im].a)im=i});
+    E('Takeoff',t0,'#34d399',null);
+    const W=Math.max(30,Math.round((t1-t0)/12)),st=Math.max(5,W/4);let bc=null,bl=null;
+    for(let t=t0;t+W<=t1;t+=st){const d=at(a,t+W).a-at(a,t).a;if(!bc||d>bc.d)bc={d,t:t+W};if(!bl||d<bl.d)bl={d,t:t+W}}
+    const rg=aMax-aMin;
+    if(bc&&bc.d*FT>=500&&bc.d>=rg*.08)E('Climb',bc.t,'#22d3ee','↑ '+fmtF(bc.d*FT)+' ft');
+    E('Max Altitude',a.T[im],'#facc15',fmtF(a.Q[im].a*FT)+' ft');
+    if(bl&&-bl.d*FT>=500&&-bl.d>=rg*.08)E('Altitude Loss',bl.t,'#f87171','↓ '+fmtF(-bl.d*FT)+' ft');
+    let mn=-1;for(let i=im+1;i<n-2;i++)if(mn<0||a.Q[i].a<a.Q[mn].a)mn=i;
+    if(mn>0)E('Low Point',a.T[mn],'#60a5fa',fmtF(a.Q[mn].a*FT)+' ft');
+    E('Landing',t1,'#34d399',null);
+    return ev.sort((p,q)=>p.t-q.t);
+  }
+  AC.forEach(a=>a.ev=events(a));
+  const nm0=n=>n.replace(/</g,'&lt;');
+  const jet='<svg width="46" height="22" viewBox="0 0 46 22"><path d="M2 12 L30 9 L40 2 L43 2 L38 10 L44 11 L38 13 L43 20 L40 20 L30 14 Z" fill="#38a3ff"/></svg>';
+  const lgRows=two?AC.map(a=>`<div><span style="color:rgb(${a.rgb})">●</span> ${nm0(a.name)}</div>`).join(''):[[3,'≥ '+fmtF(base+3*step)],[2,fmtF(base+2*step)+' – '+fmtF(base+3*step)],[1,fmtF(base+step)+' – '+fmtF(base+2*step)],[0,'≤ '+fmtF(base+step)]].map(r=>`<div><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:rgb(${ramp((base+(r[0]+.5)*step)/FT)});margin-right:5px;vertical-align:-1px"></span>${r[1]}</div>`).join('');
+  const bt='font-size:13px';
+  v.innerHTML=`<div class="bar" style="padding-bottom:6px"><div class="row">${jet}<div class="logo" style="font-style:italic;font-size:19px">FLIGHT <b style="color:#38a3ff">DEBRIEF</b></div></div><div class="row"><span class="chip" id="dNet" style="font-size:11px"></span><button class="ib" id="dDl" title="Share flight">⬇</button><button class="ib" id="dX">✕</button></div></div>
+  <div class="tabs" id="dTabs"><button data-t="a" class="on">📊 Analysis</button><button data-t="r">▶ Replay</button><button data-t="p">📍 Route</button></div>
+  <div style="position:relative;flex:1 1 40%;min-height:140px"><canvas id="cv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas>
+    <div class="panel" style="position:absolute;top:8px;right:8px;padding:6px 9px;border-radius:12px;font-size:10px;line-height:1.55;pointer-events:none">${two?'':'<b style="font-size:11px">Altitude (ft)</b>'}${lgRows}</div>
+    <div id="dHud" class="panel" style="position:absolute;left:8px;bottom:20px;padding:5px 8px;border-radius:10px;font:600 10px/1.45 ui-monospace,Menlo,monospace;pointer-events:none;max-width:70%"></div>
+    <div style="position:absolute;left:8px;bottom:4px;font-size:9px;color:var(--mu);pointer-events:none">© OpenStreetMap</div>
+    <div style="position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:8px"><button class="vb" id="dFs">⛶</button><button class="vb" id="dLoc">⌖</button><button class="vb" id="d2">2D</button><button class="vb" id="dM">🗺</button></div></div>
+  <div id="dPane" style="flex:0 0 auto;max-height:48%;overflow-y:auto;padding:8px 10px calc(env(safe-area-inset-bottom,0px) + 10px)">
+    <div id="pA"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>▲ Altitude Profile</b><select id="pSel" style="background:var(--panel);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:6px 8px;font-size:12px"><option value="alt">Time vs Altitude</option><option value="spd">Time vs Ground speed</option><option value="dst">Distance vs Altitude</option></select></div><canvas id="pc" style="width:100%;height:128px;touch-action:none"></canvas><div id="pSt" style="display:flex;gap:8px;overflow-x:auto;margin-top:8px"></div></div>
+    <div id="pR" class="hide"><div id="dR" style="text-align:center;font-weight:700;font-size:13px;line-height:1.5"></div><input id="dS" type="range" min="0" max="${Math.ceil(dur)}" value="0" style="margin:8px 0;padding:0;background:none;border:0"><div class="btns"><button class="btn" id="dP" style="${bt}">▶ PLAY</button><button class="btn sec" id="dSp" style="${bt}">SPEED ×10</button><button class="btn sec" id="dH" style="${bt}">HEIGHT ×3</button></div><div class="btns" style="margin-top:8px">${two?`<button class="btn sec" id="dC" style="${bt}">CLOSEST APPROACH</button>`:`<button class="btn sec" id="dA" style="${bt}">+ ADD 2ND AIRCRAFT</button>`}</div><div class="lbl" style="text-align:center;margin-top:8px">Drag to rotate and tilt · Pinch to zoom</div></div>
+    <div id="pP" class="hide"></div></div>`;
+  $('dNet').textContent=navigator.onLine?'● Online':'✓ Offline Mode';
   const cv=$('cv'),g=cv.getContext('2d'),EX=[1,3,5,10],SP=[1,5,10,30];
   let yaw=-.6,pitch=.6,zoom=1,ex=3,spd=10,cur=0,tt=tmin,playing=false,last=0,mapOn=true,pend=0;
   const tiles=new Map();
@@ -439,7 +485,7 @@ function show3D(js){
     for(;;){const n=Math.pow(2,Z),cl=v=>Math.max(0,Math.min(n-1,v));
       r={n,tx0:cl(Math.floor((lngA+180)/360*n)),tx1:cl(Math.floor((lngB+180)/360*n)),ty0:cl(Math.floor(lat2y(latN,n))),ty1:cl(Math.floor(lat2y(latS,n)))};
       if((r.tx1-r.tx0+1)*(r.ty1-r.ty0+1)<=40||Z<=3)break;Z--}
-    g.globalAlpha=document.documentElement.dataset.theme==='light'?.95:.72;
+    g.globalAlpha=.72;
     const one=(z,tx,ty,t)=>{
       const n=Math.pow(2,z),lw=tx/n*360-180,le=(tx+1)/n*360-180,
         la=Math.atan(Math.sinh(Math.PI*(1-2*ty/n)))*180/Math.PI,lb=Math.atan(Math.sinh(Math.PI*(1-2*(ty+1)/n)))*180/Math.PI,
@@ -451,60 +497,115 @@ function show3D(js){
     for(let ty=r.ty0;ty<=r.ty1;ty++)for(let tx=r.tx0;tx<=r.tx1;tx++){const t=getTile(Z,tx,ty,true);if(t&&t.ok)one(Z,tx,ty,t)}
     g.setTransform(d,0,0,d,0,0);g.globalAlpha=1;
   }
+  const rr=(x,y,w2,h2,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w2,y,x+w2,y+h2,r);g.arcTo(x+w2,y+h2,x,y+h2,r);g.arcTo(x,y+h2,x,y,r);g.arcTo(x,y,x+w2,y,r);g.closePath()};
+  function lab(x,y,w,h,t1,t2,col,below){
+    g.font='bold 11px system-ui';const w1=g.measureText(t1).width;g.font='bold 12px system-ui';const w2=t2?g.measureText(t2).width:0,bw=Math.max(w1,w2)+14,bh=t2?32:20;
+    const bx=Math.max(4,Math.min(w-bw-4,x-bw/2)),by=Math.max(4,Math.min(h-bh-4,below?y+10:y-10-bh));
+    g.fillStyle='rgba(8,16,30,.9)';rr(bx,by,bw,bh,8);g.fill();g.strokeStyle=col;g.lineWidth=1;g.stroke();
+    g.textAlign='left';g.fillStyle='#e8f0ff';g.font='bold 11px system-ui';g.fillText(t1,bx+7,by+14);if(t2){g.fillStyle=col;g.font='bold 12px system-ui';g.fillText(t2,bx+7,by+27)}
+  }
   function draw(){
     const d=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
     if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
     g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
-    const tx=getComputedStyle(document.documentElement).getPropertyValue('--tx').trim()||'#fff';
     const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
     const hv=(aMax-aMin)*ex,f=zoom*.42*Math.min(w,h)/Math.max(span,hv,50),hm=hv/2;
     const pr=(x,y,z)=>{const X=x*cy-z*sy,Z=x*sy+z*cy;return[w/2+X*f,h/2-(y*cp-Z*sp)*f]};
     const T3=q=>pr(q.x-xc,(q.a-aMin)*ex-hm,q.z-zc),G3=q=>pr(q.x-xc,-hm,q.z-zc);
     drawTiles(g,d,w,h,f,hm,cy,sy,cp,sp);
-    const raw=span/5,mag=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,5,10].map(m=>m*mag).find(m=>m>=raw)||mag*10,half=Math.ceil(span*.6/step)*step;
-    g.lineWidth=1;g.strokeStyle='rgba(140,150,170,.28)';g.beginPath();
-    for(let k=-half;k<=half;k+=step){let a=pr(k,-hm,-half),b=pr(k,-hm,half);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);a=pr(-half,-hm,k);b=pr(half,-hm,k);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])}
-    g.stroke();g.fillStyle=tx;g.font='bold 13px system-ui';g.textAlign='center';
-    let n=pr(0,-hm,-half);g.fillText('N',n[0],n[1]-6);n=pr(half,-hm,0);g.fillText('E',n[0]+10,n[1]);
+    const raw=span/5,mag=Math.pow(10,Math.floor(Math.log10(raw))),stp=[1,2,5,10].map(m=>m*mag).find(m=>m>=raw)||mag*10,half=Math.ceil(span*.6/stp)*stp;
+    g.lineWidth=1;g.strokeStyle='rgba(140,170,220,.22)';g.beginPath();
+    for(let k=-half;k<=half;k+=stp){let a=pr(k,-hm,-half),b=pr(k,-hm,half);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);a=pr(-half,-hm,k);b=pr(half,-hm,k);g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1])}
+    g.stroke();
     AC.forEach(a=>{
-      const Q=a.Q,len=Q.length,st=Math.max(1,Math.floor(len/600)),ids=[];
-      for(let i=0;i<len;i+=st)ids.push(i);if(ids[ids.length-1]!==len-1)ids.push(len-1);
-      g.strokeStyle='rgba(150,160,180,.45)';g.lineWidth=2;g.beginPath();ids.forEach((i,m)=>{const s2=G3(Q[i]);m?g.lineTo(s2[0],s2[1]):g.moveTo(s2[0],s2[1])});g.stroke();
-      g.strokeStyle='rgba(150,160,180,.2)';g.lineWidth=1;g.beginPath();const sk=Math.max(1,Math.floor(ids.length/30));
-      for(let m=0;m<ids.length;m+=sk){const p1=T3(Q[ids[m]]),p2=G3(Q[ids[m]]);g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1])}g.stroke();
+      const Q=a.Q,len=Q.length,sk=Math.max(1,Math.floor(len/600)),ids=[];
+      for(let i=0;i<len;i+=sk)ids.push(i);if(ids[ids.length-1]!==len-1)ids.push(len-1);
+      g.strokeStyle='rgba(150,170,200,.4)';g.lineWidth=2;g.beginPath();ids.forEach((i,m)=>{const s2=G3(Q[i]);m?g.lineTo(s2[0],s2[1]):g.moveTo(s2[0],s2[1])});g.stroke();
+      for(let m=1;m<ids.length;m++){const q0=Q[ids[m-1]],q1=Q[ids[m]],p1=T3(q0),p2=T3(q1),g1=G3(q0),g2=G3(q1),fl=a.T[ids[m]]<=tt;
+        g.fillStyle=two?`rgba(${a.rgb},${fl?.28:.08})`:rgba(q1.a,fl?.3:.09);g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.lineTo(g2[0],g2[1]);g.lineTo(g1[0],g1[1]);g.closePath();g.fill();
+        if(m%3===0){g.strokeStyle=two?`rgba(${a.rgb},${fl?.35:.1})`:rgba(q1.a,fl?.4:.12);g.lineWidth=1;g.beginPath();g.moveTo(p2[0],p2[1]);g.lineTo(g2[0],g2[1]);g.stroke()}}
       g.lineWidth=3.5;g.lineCap='round';
-      for(let m=1;m<ids.length;m++){const q0=Q[ids[m-1]],q1=Q[ids[m]],p1=T3(q0),p2=T3(q1),t=aMax>aMin?(q1.a-aMin)/(aMax-aMin):.5;
-        g.globalAlpha=a.T[ids[m]]<=tt?1:.22;g.strokeStyle=two?a.col:`hsl(${220-220*t},90%,55%)`;g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.stroke()}
+      for(let m=1;m<ids.length;m++){const q1=Q[ids[m]],p1=T3(Q[ids[m-1]]),p2=T3(q1);g.globalAlpha=a.T[ids[m]]<=tt?1:.3;g.strokeStyle=two?`rgb(${a.rgb})`:`rgb(${ramp(q1.a)})`;g.beginPath();g.moveTo(p1[0],p1[1]);g.lineTo(p2[0],p2[1]);g.stroke()}
       g.globalAlpha=1;
     });
+    if(!two)AC[0].ev.forEach(e=>{const s2=T3(e.p);g.fillStyle='#fff';g.beginPath();g.arc(s2[0],s2[1],6,0,7);g.fill();g.fillStyle=e.col;g.beginPath();g.arc(s2[0],s2[1],3.6,0,7);g.fill();
+      lab(s2[0],s2[1],w,h,e.k,e.val,e.col,e.k==='Takeoff'||e.k==='Landing'||e.k==='Low Point')});
     const ps=AC.map(a=>at(a,tt));
     ps.forEach((p,k)=>{if(!p)return;const m=T3(p),mg=G3(p);g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(m[0],m[1]);g.lineTo(mg[0],mg[1]);g.stroke();
-      g.fillStyle='#fff';g.beginPath();g.arc(m[0],m[1],8,0,7);g.fill();g.fillStyle=AC[k].col;g.beginPath();g.arc(m[0],m[1],5,0,7);g.fill();
-      if(two){g.fillStyle=tx;g.font='bold 12px system-ui';g.textAlign='left';g.fillText(AC[k].name,m[0]+12,m[1]-8)}});
+      g.fillStyle='#fff';g.beginPath();g.arc(m[0],m[1],8,0,7);g.fill();g.fillStyle=two?AC[k].col:'#38a3ff';g.beginPath();g.arc(m[0],m[1],5,0,7);g.fill();
+      if(two){g.fillStyle='#e8f0ff';g.font='bold 12px system-ui';g.textAlign='left';g.fillText(AC[k].name,m[0]+12,m[1]-8)}});
     if(two&&ps[0]&&ps[1]){const a=T3(ps[0]),b=T3(ps[1]);g.setLineDash([5,5]);g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.setLineDash([])}
-    if(!two){const lg=g.createLinearGradient(0,16,0,96);lg.addColorStop(0,'hsl(0,90%,55%)');lg.addColorStop(1,'hsl(220,90%,55%)');
-      g.fillStyle=lg;g.fillRect(14,16,10,80);g.fillStyle=tx;g.font='12px system-ui';g.textAlign='left';g.fillText(ftOf(aMax)+' ft',30,26);g.fillText(ftOf(aMin)+' ft',30,96)}
+    // compass
+    const cx0=42,cy0=52,R=21;g.fillStyle='rgba(12,22,40,.88)';g.beginPath();g.arc(cx0,cy0,30,0,7);g.fill();g.strokeStyle='rgba(120,160,220,.35)';g.lineWidth=1;g.stroke();
+    const dr=[['N',sy,-cy*sp],['E',cy,sy*sp],['S',-sy,cy*sp],['W',-cy,-sy*sp]];
+    g.strokeStyle='#38a3ff';g.lineWidth=2;g.beginPath();g.moveTo(cx0,cy0);g.lineTo(cx0+dr[0][1]*R*.7,cy0+dr[0][2]*R*.7);g.stroke();
+    g.font='bold 11px system-ui';g.textAlign='center';g.textBaseline='middle';
+    dr.forEach(q=>{g.fillStyle=q[0]==='N'?'#fff':'#8aa0c0';g.fillText(q[0],cx0+q[1]*R,cy0+q[2]*R)});g.textBaseline='alphabetic';
+    $('d2').textContent=pitch>1.2?'3D':'2D';
   }
   function readout(){
     const ps=AC.map(a=>at(a,tt));
     const hud=AC.map((a,k)=>{
-      const p=ps[k],c=`<span style="color:${two?a.col:'var(--ac)'}">${a.name.replace(/</g,'&lt;')}</span>`;
+      const p=ps[k],c=`<span style="color:${two?a.col:'#38a3ff'}">${nm0(a.name)}</span>`;
       if(!p)return c+' not airborne';
-      const q=at(a,tt-3),r=at(a,tt+3),u=q||p,x=q?p:(r||p),dx=x.x-u.x,dz=x.z-u.z,mv=Math.hypot(dx,dz),sp=Math.round(mv/3*3.6),hd=mv>2?Math.round((Math.atan2(dx,-dz)*180/Math.PI+360)%360):null;
+      const q=at(a,tt-3),r=at(a,tt+3),u=q||p,x=q?p:(r||p),dx=x.x-u.x,dz=x.z-u.z,mv=Math.hypot(dx,dz),kt=Math.round(mv/3*KT),hd=mv>2?Math.round((Math.atan2(dx,-dz)*180/Math.PI+360)%360):null;
       const lat=lat0-p.z/ky,lng=lng0+p.x/kx;
-      return `${c}<br>SPD ${sp} km/h · ALT ${ftOf(p.a)} ft<br>HDG ${hd==null?'---':String(hd).padStart(3,'0')}° · ${Math.abs(lat).toFixed(4)}°${lat>=0?'N':'S'} ${Math.abs(lng).toFixed(4)}°${lng>=0?'E':'W'}`});
+      return `${c}<br>SPD ${kt} kt · ALT ${fmtF(p.a*FT)} ft<br>HDG ${hd==null?'---':String(hd).padStart(3,'0')}° · ${Math.abs(lat).toFixed(4)}°${lat>=0?'N':'S'} ${Math.abs(lng).toFixed(4)}°${lng>=0?'E':'W'}`});
     $('dHud').innerHTML=hud.join('<hr style="border:0;border-top:1px solid var(--bd);margin:4px 0">');
-    let extra='';if(two&&ps[0]&&ps[1])extra=`<br>Separation ${fm(sep(ps[0],ps[1]))} · vertical ${ftOf(Math.abs(ps[0].a-ps[1].a))} ft`;
+    let extra='';if(two&&ps[0]&&ps[1])extra=`<br>Separation ${fm(sep(ps[0],ps[1]))} · vertical ${fmtF(Math.abs(ps[0].a-ps[1].a)*FT)} ft`;
     $('dR').innerHTML=`T+${fmtT((tt-tmin)*1000)}${extra}`;
   }
-  function upd(){tt=tmin+cur;readout();draw()}
+  // altitude / speed profile chart with a moving cursor
+  const nice=q=>{const m=Math.pow(10,Math.floor(Math.log10(q)));return[1,2,2.5,5,10].map(k=>k*m).find(k=>k>=q)||m*10};
+  function chart(){
+    const c=$('pc');if(!c||$('pA').classList.contains('hide'))return;
+    const d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+    if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+    const q=c.getContext('2d');q.setTransform(d,0,0,d,0,0);q.clearRect(0,0,w,h);
+    const mode=$('pSel').value,L=44,Rr=8,Tp=8,Bt=20,X=s=>mode==='dst'?s.nm:s.t,Y=s=>mode==='spd'?s.kt:s.alt;
+    let xm=0,ym=0;AC.forEach(a=>a.S.forEach(s=>{xm=Math.max(xm,X(s));ym=Math.max(ym,Y(s))}));xm=Math.max(xm,.001);ym=nice(Math.max(ym*1.08,1));
+    const px=x=>L+x/xm*(w-L-Rr),py=y=>h-Bt-y/ym*(h-Bt-Tp);
+    q.font='10px system-ui';q.textAlign='right';q.fillStyle='#8aa0c0';q.strokeStyle='rgba(140,170,220,.15)';q.lineWidth=1;
+    for(let i=0;i<=4;i++){const y=ym*i/4;q.beginPath();q.moveTo(L,py(y));q.lineTo(w-Rr,py(y));q.stroke();q.fillText(mode==='spd'?Math.round(y)+' kt':fmtF(y)+' ft',L-4,py(y)+3)}
+    q.textAlign='center';
+    for(let i=0;i<=4;i++){const x=xm*i/4;q.fillText(mode==='dst'?x.toFixed(1)+' nm':(xm>=3600?fmtT(x*1000).slice(0,5):fmtT(x*1000).slice(3)),px(x),h-5)}
+    AC.forEach(a=>{
+      if(a.S.length<2)return;
+      if(!two){const gr=q.createLinearGradient(0,py(ym),0,py(0));gr.addColorStop(0,'rgba(56,163,255,.45)');gr.addColorStop(1,'rgba(56,163,255,.02)');
+        q.fillStyle=gr;q.beginPath();q.moveTo(px(X(a.S[0])),py(0));a.S.forEach(s=>q.lineTo(px(X(s)),py(Y(s))));q.lineTo(px(X(a.S[a.S.length-1])),py(0));q.closePath();q.fill()}
+      q.lineWidth=2.5;q.lineCap='round';
+      for(let i=1;i<a.S.length;i++){q.strokeStyle=two?`rgb(${a.rgb})`:(mode==='spd'?'#22d3ee':`rgb(${ramp(a.S[i].alt/FT)})`);q.beginPath();q.moveTo(px(X(a.S[i-1])),py(Y(a.S[i-1])));q.lineTo(px(X(a.S[i])),py(Y(a.S[i])));q.stroke()}
+    });
+    if(!two&&mode!=='spd')AC[0].ev.forEach(e=>{const x=mode==='dst'?e.p.d/1852:e.t-tmin,X0=px(x),Y0=py(e.p.a*FT);
+      if(e.k==='Climb'||e.k==='Max Altitude'||e.k==='Altitude Loss'){q.setLineDash([3,4]);q.strokeStyle='rgba(180,200,230,.3)';q.beginPath();q.moveTo(X0,Tp);q.lineTo(X0,h-Bt);q.stroke();q.setLineDash([])}
+      q.fillStyle='#fff';q.beginPath();q.arc(X0,Y0,5,0,7);q.fill();q.fillStyle=e.col;q.beginPath();q.arc(X0,Y0,3,0,7);q.fill()});
+    const p0=at(AC[0],tt);const cxv=mode==='dst'?(p0?p0.d/1852:null):tt-tmin;
+    if(cxv!=null){q.setLineDash([4,4]);q.strokeStyle='rgba(255,255,255,.7)';q.beginPath();q.moveTo(px(cxv),Tp);q.lineTo(px(cxv),h-Bt);q.stroke();q.setLineDash([])}
+  }
+  function stats(){
+    const a=AC[0],n=a.Q.length,mk=Math.max(...a.S.map(s=>s.kt)),tile=(l,val)=>`<div class="st" style="flex:0 0 auto;min-width:112px;text-align:left;padding:9px 10px"><div class="lbl">${l}</div><div class="v" style="font-size:16px">${val}</div></div>`;
+    $('pSt').innerHTML=(two?`<div class="st" style="flex:0 0 auto;min-width:80px;padding:9px 10px;color:${a.col}"><div class="lbl">Aircraft</div><div class="v" style="font-size:16px">${nm0(a.name)}</div></div>`:'')
+      +tile('Duration',fmtT((a.T[n-1]-a.T[0])*1000))+tile('Max Altitude',fmtF(Math.max(...a.Q.map(q=>q.a))*FT)+' ft')+tile('Min Altitude',fmtF(Math.min(...a.Q.map(q=>q.a))*FT)+' ft')+tile('Max Ground Speed',Math.round(mk)+' kt')+tile('Track Distance',(a.cd[n-1]/1852).toFixed(1)+' nm');
+  }
+  function routeList(){
+    $('pP').innerHTML=AC.map((a,k)=>`<div class="lbl" style="margin:6px 0">${nm0(a.name)} · ${(a.cd[a.Q.length-1]/1852).toFixed(1)} nm · ${fmtT((a.T[a.T.length-1]-a.T[0])*1000)}</div>`+a.ev.map((e,i)=>{const lat=lat0-e.p.z/ky,lng=lng0+e.p.x/kx;return `<div class="tr" style="white-space:normal" data-t="${e.t}"><span style="color:${e.col}">●</span> <b>${e.k}</b>${e.val?' · '+e.val:''}<br><small>T+${fmtT((e.t-tmin)*1000)} · ${fmtF(e.p.a*FT)} ft · ${Math.abs(lat).toFixed(4)}°${lat>=0?'N':'S'} ${Math.abs(lng).toFixed(4)}°${lng>=0?'E':'W'}</small></div>`}).join('')).join('')
+      +(two&&best?`<div class="tr" style="white-space:normal" data-t="${best.t}"><b>Closest approach</b> · ${fm(best.d)}<br><small>T+${fmtT((best.t-tmin)*1000)}</small></div>`:'');
+    $('pP').querySelectorAll('.tr').forEach(e=>e.onclick=()=>{cur=Math.max(0,Math.min(dur,+e.dataset.t-tmin));$('dS').value=cur;upd()});
+  }
+  function upd(){tt=tmin+cur;readout();draw();chart()}
   function loop(ts){if(!playing)return;cur+=(ts-last)/1000*spd;last=ts;if(cur>=dur){cur=dur;playing=false;$('dP').textContent='▶ PLAY'}$('dS').value=cur;upd();if(playing)requestAnimationFrame(loop)}
+  function tab(t){['a','r','p'].forEach(k=>$('p'+k.toUpperCase()).classList.toggle('hide',k!==t));$('dTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));requestAnimationFrame(()=>{chart();draw()})}
+  $('dTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+  $('pSel').onchange=chart;
   $('dP').onclick=()=>{if(playing){playing=false;$('dP').textContent='▶ PLAY';return}if(cur>=dur)cur=0;playing=true;$('dP').textContent='⏸ PAUSE';last=performance.now();requestAnimationFrame(loop)};
   $('dSp').onclick=()=>{spd=SP[(SP.indexOf(spd)+1)%SP.length];$('dSp').textContent='SPEED ×'+spd};
   $('dS').oninput=e=>{cur=+e.target.value;upd()};
   $('dH').onclick=()=>{ex=EX[(EX.indexOf(ex)+1)%EX.length];$('dH').textContent='HEIGHT ×'+ex;draw()};
-  $('dM').onclick=()=>{mapOn=!mapOn;$('dM').textContent='MAP '+(mapOn?'ON':'OFF');draw()};
-  $('dV').onclick=()=>{yaw=-.6;pitch=.6;zoom=1;draw()};
+  $('dM').onclick=()=>{mapOn=!mapOn;$('dM').style.opacity=mapOn?1:.45;draw()};
+  $('dLoc').onclick=()=>{yaw=-.6;pitch=.6;zoom=1;draw()};
+  $('d2').onclick=()=>{if(pitch>1.2){yaw=-.6;pitch=.6}else{yaw=0;pitch=1.5}zoom=1;draw()};
+  $('dFs').onclick=()=>{v.classList.toggle('full');requestAnimationFrame(()=>{draw();chart()})};
+  $('dDl').onclick=()=>shareFlight(AC[0].j);
   $('dX').onclick=()=>{playing=false;v.classList.add('hide')};
   if($('dC'))$('dC').onclick=()=>{if(!best){alert('These flights do not overlap in time.');return}playing=false;$('dP').textContent='▶ PLAY';cur=best.t-tmin;$('dS').value=cur;upd()};
   if($('dA'))$('dA').onclick=()=>{
@@ -513,7 +614,7 @@ function show3D(js){
     const s0=AC[0].T[0],s1=AC[0].T[AC[0].T.length-1];
     const rows=h.map(x=>{const pr=x.route.filter(r=>r.length>=4),a0=x.date/1000+pr[0][3],a1=x.date/1000+pr[pr.length-1][3];return{x,ov:Math.min(s1,a1)-Math.max(s0,a0)}}).sort((a,b)=>b.ov-a.ov);
     const m=$('modal');
-    m.innerHTML=`<div class="modal panel"><h3>Add 2nd aircraft</h3><p>${rows.length?'Pick the flight to show together. Flights that overlap in time work best.':'No other flights saved. Import your partner flight file first with the 📥 button.'}</p>${rows.map(r=>`<div class="tr" style="white-space:normal" data-id="${r.x.id}">${nameOf(r.x,1).replace(/</g,'&lt;')} · ${fmtD(r.x.date)}<br><small>${r.ov>0?'Overlap '+fmtT(r.ov*1000):'No time overlap'}</small></div>`).join('')}<button class="btn sec" id="cX" style="width:100%;margin-top:10px">CANCEL</button></div>`;
+    m.innerHTML=`<div class="modal panel"><h3>Add 2nd aircraft</h3><p>${rows.length?'Pick the flight to show together. Flights that overlap in time work best.':'No other flights saved. Import your partner flight file first with the 📥 button.'}</p>${rows.map(r=>`<div class="tr" style="white-space:normal" data-id="${r.x.id}">${nm0(nameOf(r.x,1))} · ${fmtD(r.x.date)}<br><small>${r.ov>0?'Overlap '+fmtT(r.ov*1000):'No time overlap'}</small></div>`).join('')}<button class="btn sec" id="cX" style="width:100%;margin-top:10px">CANCEL</button></div>`;
     m.classList.remove('hide');
     $('cX').onclick=()=>m.classList.add('hide');
     m.querySelectorAll('.tr').forEach(e=>e.onclick=()=>{const o=rows.find(r=>r.x.id==e.dataset.id).x;m.classList.add('hide');show3D([js[0],o])});
@@ -529,8 +630,13 @@ function show3D(js){
   };
   cv.onpointerup=cv.onpointercancel=e=>{ptrs.delete(e.pointerId);pd=0};
   cv.onwheel=e=>{e.preventDefault();zoom=Math.max(.3,Math.min(25,zoom*(e.deltaY<0?1.1:.9)));draw()};
-  if(window.ResizeObserver)new ResizeObserver(draw).observe(cv);
-  readout();requestAnimationFrame(draw);
+  if(window.ResizeObserver){new ResizeObserver(()=>{draw();chart()}).observe(cv)}
+  stats();routeList();readout();requestAnimationFrame(()=>{draw();chart()});
+  const pc=$('pc'),scrub=e=>{const r=pc.getBoundingClientRect(),mode=$('pSel').value,L=44,Rr=8,fx=Math.max(0,Math.min(1,(e.clientX-r.left-L)/(r.width-L-Rr)));
+    if(mode==='dst'){const tgt=fx*Math.max(...AC.map(a=>a.cd[a.cd.length-1]/1852));let b=null;AC[0].S.forEach(s=>{if(!b||Math.abs(s.nm-tgt)<Math.abs(b.nm-tgt))b=s});cur=b?b.t:0}
+    else{let xm=0;AC.forEach(a=>a.S.forEach(s=>{xm=Math.max(xm,s.t)}));cur=fx*xm}
+    cur=Math.max(0,Math.min(dur,cur));$('dS').value=cur;upd()};
+  let sc=false;pc.onpointerdown=e=>{sc=true;try{pc.setPointerCapture(e.pointerId)}catch{}scrub(e)};pc.onpointermove=e=>{if(sc)scrub(e)};pc.onpointerup=pc.onpointercancel=()=>{sc=false};
 }
 
 /* ---------- GPX import ---------- */
