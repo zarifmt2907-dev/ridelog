@@ -1,0 +1,49 @@
+name: Build iOS app (Baro test)
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Use the barometer package list and a separate app name
+        run: |
+          cp package-baro.json package.json
+          sed -i '' 's/com.ridelog.tracker/com.ridelog.baro/; s/"RideLog"/"RideLog Baro"/' capacitor.config.json
+      - name: Install packages
+        run: npm install --legacy-peer-deps
+      - name: Prepare web files (Leaflet stored inside the app)
+        run: |
+          mkdir -p www/lib
+          cp index.html manifest.webmanifest icon.svg www/
+          cp node_modules/leaflet/dist/leaflet.js node_modules/leaflet/dist/leaflet.css www/lib/
+          cp -R node_modules/leaflet/dist/images www/lib/
+          sed -i '' 's#https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js#lib/leaflet.js#; s#https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css#lib/leaflet.css#' www/index.html
+      - name: Add iOS project
+        run: npx cap add ios
+      - name: Permissions and background mode
+        run: |
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string RideLog records your ride route." $PL
+          /usr/libexec/PlistBuddy -c "Add :NSLocationAlwaysAndWhenInUseUsageDescription string RideLog keeps recording your ride when the screen is locked." $PL
+          /usr/libexec/PlistBuddy -c "Add :NSMotionUsageDescription string RideLog reads the barometer to measure height." $PL
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" $PL
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string location" $PL
+      - name: Sync
+        run: npx cap sync ios
+      - name: Build (unsigned)
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then B="-workspace ios/App/App.xcworkspace"; else B="-project ios/App/App.xcodeproj"; fi
+          xcodebuild $B -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$PWD/build/App.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+      - name: Make IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -qr RideLogBaro.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RideLogBaro-ipa
+          path: build/RideLogBaro.ipa
